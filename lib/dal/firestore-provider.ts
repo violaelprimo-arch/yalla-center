@@ -263,6 +263,8 @@ export class FirestoreDataProvider implements IDataProvider {
       nameAr: stage.nameAr.trim(),
       order: stage.order ?? (existing.exists ? existing.data.order : 1),
       grades: existing.exists ? existing.data.grades || [] : [],
+      accountingModel: stage.accountingModel ?? (existing.exists ? existing.data.accountingModel : 'independent'),
+      packagePrice: typeof stage.packagePrice === 'number' ? stage.packagePrice : (existing.exists ? existing.data.packagePrice : 0),
       createdAt: existing.exists ? existing.data.createdAt : new Date().toISOString(),
     };
     await client.commit([

@@ -33,7 +33,13 @@ const order = z.number().int().optional();
 export const masterDataActionSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('saveStage'),
-    stage: z.object({ id: id.optional(), nameAr: name('اسم المرحلة التعليمية مطلوب'), order }),
+    stage: z.object({
+      id: id.optional(),
+      nameAr: name('اسم المرحلة التعليمية مطلوب'),
+      order,
+      accountingModel: z.enum(['center_package', 'independent']).optional(),
+      packagePrice: z.number().min(0, 'سعر باقة المرحلة يجب أن يكون 0 أو أكثر').optional(),
+    }),
   }),
   z.object({ action: z.literal('deleteStage'), stageId: id }),
   z.object({

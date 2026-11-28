@@ -49,7 +49,13 @@ function errorReply(error: unknown) {
       return reply({ message: 'البيانات اتعدلت أثناء الحفظ. حدّث القائمة وحاول مرة أخرى' }, 409);
     }
     if (error.status === 403) {
-      return reply({ message: 'حساب خدمة Firebase يحتاج صلاحية الوصول لبيانات المعلمين' }, 503);
+      const hasServiceAccount = Boolean(
+        process.env.FIREBASE_ADMIN_CLIENT_EMAIL?.trim() && process.env.FIREBASE_ADMIN_PRIVATE_KEY?.trim()
+      );
+      const detail = hasServiceAccount
+        ? 'حساب خدمة Firebase يحتاج صلاحية الوصول لقاعدة بيانات المعلمين (Cloud Datastore User)'
+        : 'يتطلب حفظ المعلم تهيئة حساب خدمة Firebase (FIREBASE_ADMIN_PRIVATE_KEY / FIREBASE_ADMIN_CLIENT_EMAIL) أو تسجيل حساب مدير السنتر في staff_memberships';
+      return reply({ message: detail }, 503);
     }
   }
   return reply({ message: 'تعذّر الاتصال بخدمة شؤون المعلمين' }, 503);

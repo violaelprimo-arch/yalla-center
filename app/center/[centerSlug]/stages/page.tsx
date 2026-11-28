@@ -35,7 +35,17 @@ export default function StagesManagementPage() {
   // Modals state
   const [isStageModalOpen, setIsStageModalOpen] = useState(false);
   const [editingStage, setEditingStage] = useState<EducationalStage | null>(null);
-  const [stageFormData, setStageFormData] = useState({ nameAr: '', order: 1 });
+  const [stageFormData, setStageFormData] = useState<{
+    nameAr: string;
+    order: number;
+    accountingModel: 'center_package' | 'independent';
+    packagePrice: number | string;
+  }>({
+    nameAr: '',
+    order: 1,
+    accountingModel: 'independent',
+    packagePrice: '',
+  });
   const [stageFormError, setStageFormError] = useState('');
   const [isSavingStage, setIsSavingStage] = useState(false);
 
@@ -100,12 +110,16 @@ export default function StagesManagementPage() {
       setStageFormData({
         nameAr: stage.nameAr,
         order: stage.order || 1,
+        accountingModel: stage.accountingModel || 'independent',
+        packagePrice: stage.packagePrice !== undefined && stage.packagePrice > 0 ? stage.packagePrice : '',
       });
     } else {
       setEditingStage(null);
       setStageFormData({
         nameAr: '',
         order: stages.length + 1,
+        accountingModel: 'independent',
+        packagePrice: '',
       });
     }
     setIsStageModalOpen(true);
@@ -121,6 +135,14 @@ export default function StagesManagementPage() {
       return;
     }
 
+    if (stageFormData.accountingModel === 'center_package') {
+      const priceNum = Number(stageFormData.packagePrice);
+      if (isNaN(priceNum) || priceNum < 0) {
+        setStageFormError('يرجى تحديد المبلغ الكلي لباقة المرحلة الشهرية بشكل صحيح');
+        return;
+      }
+    }
+
     try {
       setIsSavingStage(true);
       await save({
@@ -129,6 +151,8 @@ export default function StagesManagementPage() {
           id: editingStage?.id,
           nameAr: stageFormData.nameAr.trim(),
           order: Number(stageFormData.order) || 1,
+          accountingModel: stageFormData.accountingModel,
+          packagePrice: stageFormData.accountingModel === 'center_package' ? Number(stageFormData.packagePrice) || 0 : 0,
         },
       });
       showToast('success', editingStage ? 'تم تعديل المرحلة التعليمية بنجاح' : 'تم إضافة المرحلة التعليمية بنجاح');
@@ -382,11 +406,20 @@ export default function StagesManagementPage() {
                     {stage.order || 1}
                   </div>
                   <div>
-                    <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
+                    <CardTitle className="text-base font-bold text-foreground flex flex-wrap items-center gap-2">
                       <span>{stage.nameAr}</span>
                       <Badge variant="outline" className="text-[10px] bg-muted/60 text-muted-foreground font-normal">
                         معرف: {stage.id}
                       </Badge>
+                      {stage.accountingModel === 'center_package' ? (
+                        <Badge variant="cyan" className="text-[11px] font-bold">
+                          باقة السنتر (المتوسط): {stage.packagePrice || 0} ج.م / شهر
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                          محاسبة مستقلة لكل مادة
+                        </Badge>
+                      )}
                     </CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       يحتوي على {stage.grades?.length || 0} صفوف دراسية
@@ -571,6 +604,77 @@ export default function StagesManagementPage() {
                   onChange={(e) => setStageFormData({ ...stageFormData, order: Number(e.target.value) || 1 })}
                   className="w-full px-3 py-2 text-sm rounded-xl bg-background border border-border text-foreground focus:outline-none focus:border-brand-cyan-500"
                 />
+              </div>
+
+              {/* Stage Accounting Model (Package Pricing) */}
+              <div className="space-y-3 pt-2 border-t border-border">
+                <label className="block text-xs font-semibold text-foreground">
+                  نظام المحاسبة المالي للمرحلة <span className="text-rose-500">*</span>
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label
+                    className={`flex items-center gap-2 p-3 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
+                      stageFormData.accountingModel === 'independent'
+                        ? 'border-brand-cyan-500/60 bg-brand-cyan-500/10 text-foreground'
+                        : 'border-border bg-background text-muted-foreground hover:bg-muted/50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="accountingModel"
+                      value="independent"
+                      checked={stageFormData.accountingModel === 'independent'}
+                      onChange={() => setStageFormData({ ...stageFormData, accountingModel: 'independent' })}
+                      className="text-brand-cyan-600 focus:ring-brand-cyan-500"
+                    />
+                    <div>
+                      <span className="font-bold block text-foreground">محاسبة مستقلة للمواد</span>
+                      <span className="text-[11px] text-muted-foreground">كل مادة/مجموعة تحدد رسومها ومحاسبة معلمها بشكل منفصل</span>
+                    </div>
+                  </label>
+
+                  <label
+                    className={`flex items-center gap-2 p-3 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
+                      stageFormData.accountingModel === 'center_package'
+                        ? 'border-brand-cyan-500/60 bg-brand-cyan-500/10 text-foreground'
+                        : 'border-border bg-background text-muted-foreground hover:bg-muted/50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="accountingModel"
+                      value="center_package"
+                      checked={stageFormData.accountingModel === 'center_package'}
+                      onChange={() => setStageFormData({ ...stageFormData, accountingModel: 'center_package' })}
+                      className="text-brand-cyan-600 focus:ring-brand-cyan-500"
+                    />
+                    <div>
+                      <span className="font-bold block text-foreground">نظام السنتر (المتوسط / باقة شاملة)</span>
+                      <span className="text-[11px] text-muted-foreground">الطالب يسدد مبلغاً كلياً موحداً لكل المواد، والسنتر يحاسب المعلمين بنظام المتوسط</span>
+                    </div>
+                  </label>
+                </div>
+
+                {stageFormData.accountingModel === 'center_package' && (
+                  <div className="p-3.5 rounded-xl border border-brand-cyan-500/30 bg-brand-cyan-500/5 space-y-2 animate-in fade-in duration-200">
+                    <label className="block text-xs font-semibold text-foreground">
+                      المبلغ الكلي للمواد كلها (سعر باقة المرحلة الشهرية ج.م) <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      required={stageFormData.accountingModel === 'center_package'}
+                      value={stageFormData.packagePrice}
+                      onChange={(e) => setStageFormData({ ...stageFormData, packagePrice: e.target.value })}
+                      placeholder="مثال: 600"
+                      className="w-full px-3 py-2 text-sm rounded-xl bg-background border border-border text-foreground focus:outline-none focus:border-brand-cyan-500 font-mono"
+                    />
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                      💡 في هذا النظام، يدفع الطالب هذا المبلغ الثابت شهرياً مقابل كافة مواد المرحلة. عند إضافة مجموعات بهذه المرحلة بنظام السنتر، لا يطلب النظام مصروفات شهرية منفصلة للمجموعة، ويحاسب السنتر المعلم بمتوسط الحضور.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {editingStage && (

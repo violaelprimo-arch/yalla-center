@@ -65,6 +65,8 @@ export interface EducationalStage {
   nameAr: string;
   order: number;
   grades: EducationalGrade[];
+  accountingModel?: 'center_package' | 'independent';
+  packagePrice?: number;
   createdAt?: string;
 }
 
@@ -72,6 +74,8 @@ export interface EducationalStageInput {
   id?: string;
   nameAr: string;
   order?: number;
+  accountingModel?: 'center_package' | 'independent';
+  packagePrice?: number;
 }
 
 export interface EducationalGradeInput {

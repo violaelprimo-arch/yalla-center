@@ -1362,6 +1362,8 @@ export class MockDataProvider implements IDataProvider {
       if (existing) {
         existing.nameAr = trimmedName;
         if (input.order !== undefined) existing.order = input.order;
+        if (input.accountingModel !== undefined) existing.accountingModel = input.accountingModel;
+        if (input.packagePrice !== undefined) existing.packagePrice = input.packagePrice;
         return JSON.parse(JSON.stringify(existing));
       }
     }
@@ -1376,6 +1378,8 @@ export class MockDataProvider implements IDataProvider {
       nameAr: trimmedName,
       order: input.order !== undefined ? input.order : maxOrder + 1,
       grades: [],
+      accountingModel: input.accountingModel || 'independent',
+      packagePrice: input.packagePrice || 0,
       createdAt: new Date().toISOString(),
     };
     this.stages.push(newStage);

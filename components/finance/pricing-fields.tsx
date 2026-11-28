@@ -102,7 +102,30 @@ export function PricingFields({
         {model === 'center' && (
           <>
             {amount('teacherRate', 'سعر الطالب للمعلم في الشهر (ج.م)')}
-            {amount('monthlyFee', 'مصروفات الطالب الشهرية (ج.م)')}
+            <label className="min-w-0 space-y-1.5 text-xs font-bold text-foreground block">
+              <div className="flex items-center justify-between">
+                <span>مصروفات الطالب الشهرية (ج.م)</span>
+                <span className="text-[10px] text-brand-cyan-600 dark:text-brand-cyan-400 font-normal">
+                  (تلقائياً 0 ج.م للباقة الشاملة)
+                </span>
+              </div>
+              <div className="relative">
+                <input
+                  className={control}
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  max="1000000"
+                  placeholder="0"
+                  aria-label="مصروفات الطالب الشهرية (ج.م)"
+                  value={values.monthlyFee ?? '0'}
+                  onChange={(event) => onAmount('monthlyFee', event.target.value)}
+                />
+              </div>
+              <span className="text-[10px] text-muted-foreground block font-normal">
+                لا يشترط النظام مصروفات للمجموعة في نظام السنتر؛ يُحصّل اشتراك باقة المرحلة الشاملة ويحاسب المعلم بمتوسط الحضور.
+              </span>
+            </label>
           </>
         )}
 
@@ -253,7 +276,7 @@ export function pricingFormValues(pricing?: GroupPricing): PricingAmounts {
   switch (pricing.model) {
     case 'center':
       return {
-        monthlyFee: String(pricing.monthlyFee ?? 0),
+        monthlyFee: '0',
         teacherRate: String(pricing.teacherRate ?? ''),
       };
     case 'fixed_session':
