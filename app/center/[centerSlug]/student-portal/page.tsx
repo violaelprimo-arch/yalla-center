@@ -15,7 +15,6 @@ import {
   Award,
   Bell,
   ChevronLeft,
-  User,
   Video,
 } from 'lucide-react';
 import { useTenant } from '@/components/layout/tenant-provider';
@@ -202,7 +201,6 @@ export default function StudentPortalPage() {
         </div>
       </div>
 
-<<<<<<< HEAD
       {/* Personal KPI Metrics */}
       <StaggeredCardGrid columns={4}>
         <AnimatedMetric
