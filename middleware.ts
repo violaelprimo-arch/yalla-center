@@ -14,6 +14,49 @@ import {
 } from '@/lib/firebase/server';
 import { getDataProvider } from '@/lib/dal/factory';
 
+function isRoleAllowedForPath(pathname: string, role: string): boolean {
+  if (role === 'PLATFORM_OWNER') return true;
+
+  if (pathname.startsWith('/owner')) {
+    return false;
+  }
+
+  if (pathname.startsWith('/teacher/')) {
+    return role === 'TEACHER';
+  }
+
+  // Finance is strictly for Center Admin, Branch Manager, and Accountant
+  if (/\/center\/[^/]+\/finance(\/.*)?$/.test(pathname)) {
+    return ['CENTER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'].includes(role);
+  }
+
+  // Teachers management is strictly for Center Admin
+  if (/\/center\/[^/]+\/teachers(\/.*)?$/.test(pathname)) {
+    return ['CENTER_ADMIN'].includes(role);
+  }
+
+  // Master data management (stages, subjects, branches)
+  if (
+    /\/center\/[^/]+\/stages(\/.*)?$/.test(pathname) ||
+    /\/center\/[^/]+\/subjects(\/.*)?$/.test(pathname) ||
+    /\/center\/[^/]+\/branches-list(\/.*)?$/.test(pathname)
+  ) {
+    return ['CENTER_ADMIN', 'BRANCH_MANAGER'].includes(role);
+  }
+
+  // Reception
+  if (/\/center\/[^/]+\/reception(\/.*)?$/.test(pathname)) {
+    return ['CENTER_ADMIN', 'BRANCH_MANAGER', 'RECEPTIONIST'].includes(role);
+  }
+
+  // Students management
+  if (/\/center\/[^/]+\/students(\/.*)?$/.test(pathname)) {
+    return ['CENTER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT', 'RECEPTIONIST'].includes(role);
+  }
+
+  return true;
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -58,6 +101,24 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(redirectUrl);
     }
 
+    if (!isRoleAllowedForPath(pathname, userRole)) {
+      if (pathname.startsWith('/api/')) {
+        return new NextResponse(
+          JSON.stringify({
+            error: 'FORBIDDEN',
+            status: 403,
+            message: 'غير مصرح لك بالوصول إلى هذا المورد',
+          }),
+          { status: 403, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = userRole === 'STUDENT'
+        ? `/center/${userTenantSlug || 'al-maher'}/student-portal`
+        : `/center/${userTenantSlug || 'al-maher'}`;
+      return NextResponse.redirect(redirectUrl);
+    }
+
     if (pathname.startsWith('/center/')) {
       const segments = pathname.split('/').filter(Boolean);
       const requestedCenterSlug = segments[1];
@@ -93,14 +154,13 @@ export async function middleware(request: NextRequest) {
   // Verify cryptographic Firebase ID token from HttpOnly yc_token cookie or Bearer header.
   const isOwnerRoute = pathname.startsWith('/owner');
   const isCenterRoute = pathname.startsWith('/center/');
+  const isTeacherRoute = pathname.startsWith('/teacher/');
   const isPublicPortal =
-    pathname.includes('/student-portal') ||
-    pathname.includes('/parent-portal') ||
     pathname.includes('/exams/run') ||
     pathname.includes('/exams/runner') ||
     pathname.includes('/exams/printable');
 
-  if (!isOwnerRoute && (!isCenterRoute || isPublicPortal)) {
+  if (!isOwnerRoute && !isTeacherRoute && (!isCenterRoute || isPublicPortal)) {
     return NextResponse.next({ request: { headers: requestHeaders } });
   }
 
@@ -148,6 +208,29 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(redirectUrl);
     }
 
+    if (!isRoleAllowedForPath(pathname, verifiedRole)) {
+      if (pathname.startsWith('/api/')) {
+        return new NextResponse(
+          JSON.stringify({
+            error: 'FORBIDDEN',
+            status: 403,
+            message: 'غير مصرح لك بالوصول إلى هذا المورد',
+          }),
+          { status: 403, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      const dal = getDataProvider(rawToken);
+      const memberTenant = membership?.tenantId ? await dal.getTenantById(membership.tenantId).catch(() => null) : null;
+      const slug = memberTenant?.slug || 'al-maher';
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = verifiedRole === 'STUDENT'
+        ? `/center/${slug}/student-portal`
+        : verifiedRole === 'TEACHER'
+        ? `/teacher/${slug}`
+        : `/center/${slug}`;
+      return NextResponse.redirect(redirectUrl);
+    }
+
     if (isCenterRoute && !isPublicPortal && !isOwner) {
       const segments = pathname.split('/').filter(Boolean);
       const requestedCenterSlug = segments[1];
@@ -179,5 +262,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/owner/:path*', '/center/:path*', '/api/:path*'],
+  matcher: ['/owner/:path*', '/center/:path*', '/teacher/:path*', '/api/:path*'],
 };

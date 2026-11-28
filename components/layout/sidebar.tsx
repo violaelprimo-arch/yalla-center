@@ -24,6 +24,7 @@ import {
   LogIn,
   ChevronLeft,
   ChevronRight,
+  Video,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useFirebaseAuthSession } from '@/lib/firebase/client';
@@ -104,7 +105,7 @@ export const CENTER_NAV_ITEMS: CenterNavItem[] = [
     titleAr: 'الاستقبال والحضور',
     href: (slug) => `/center/${slug}/reception`,
     icon: QrCode,
-    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER', 'RECEPTIONIST', 'STUDENT', 'PARENT'],
+    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER', 'RECEPTIONIST'],
     badge: 'سريع',
   },
   {
@@ -112,21 +113,29 @@ export const CENTER_NAV_ITEMS: CenterNavItem[] = [
     titleAr: 'الحصص والمجموعات',
     href: (slug) => `/center/${slug}/sessions`,
     icon: CalendarClock,
-    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER', 'TEACHER', 'STUDENT', 'PARENT'],
+    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER'],
   },
   {
     id: 'materials',
     titleAr: 'المذكرات والملازم',
     href: (slug) => `/center/${slug}/materials`,
     icon: FolderTree,
-    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER', 'TEACHER', 'STUDENT'],
+    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER', 'TEACHER'],
+  },
+  {
+    id: 'videos',
+    titleAr: 'الفيديوهات التعليمية',
+    href: (slug) => `/center/${slug}/videos`,
+    icon: Video,
+    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER'],
+    badge: 'LMS',
   },
   {
     id: 'exams',
     titleAr: 'الامتحانات الذكية',
     href: (slug) => `/center/${slug}/exams`,
     icon: FileSpreadsheet,
-    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER', 'TEACHER', 'STUDENT', 'PARENT'],
+    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER', 'TEACHER'],
     badge: 'AI',
   },
   {
@@ -134,7 +143,7 @@ export const CENTER_NAV_ITEMS: CenterNavItem[] = [
     titleAr: 'الخزينة والمالية',
     href: (slug) => `/center/${slug}/finance`,
     icon: Wallet,
-    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT', 'TEACHER', 'STUDENT', 'PARENT'],
+    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'],
   },
   {
     id: 'notifications',

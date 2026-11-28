@@ -342,6 +342,91 @@ rules_version = '2';
 //   - quantityInStock: number (required, 0..1000000)
 //   - createdAt, updatedAt: string/timestamp (optional)
 //
+// Collection: center_videos
+// Document ID: {videoId}
+// Fields:
+//   - id: string (required, 1..128 chars, immutable)
+//   - tenantId: string (required, 1..128 chars, immutable)
+//   - teacherId: string (required, 1..128 chars)
+//   - teacherName: string (optional, max 200 chars)
+//   - title: string (required, 1..300 chars)
+//   - description: string (optional, max 5000 chars)
+//   - youtubeUrl / sourceUrl: string (optional, max 1024 chars)
+//   - youtubeVideoId: string (required, 1..64 chars)
+//   - thumbnailUrl: string (optional, max 1024 chars)
+//   - stageId / stage: string (optional, max 128 chars)
+//   - stageName: string (optional, max 128 chars)
+//   - gradeId / grade: string (optional, max 128 chars)
+//   - gradeName: string (optional, max 128 chars)
+//   - subjectId: string (optional, max 128 chars)
+//   - subjectName: string (optional, max 128 chars)
+//   - unitName, lessonName: string (optional, max 200 chars)
+//   - assignedGroupIds: list (optional, max 100 items)
+//   - maxAllowedSessions / maxAuthorizedViews: number (optional, >= 1)
+//   - durationSeconds: number (optional, >= 0)
+//   - isFreePreview: bool (optional)
+//   - isPublished: bool (optional)
+//   - status: string (optional, draft/published/archived)
+//   - accessPolicy: string (optional, open_for_group/requires_code)
+//   - availableFrom, expirationDate: string/timestamp (optional)
+//   - createdAt, updatedAt: string/timestamp (optional)
+//
+// Collection: center_video_codes
+// Document ID: {codeId}
+// Fields:
+//   - id: string (required, 1..128 chars, immutable)
+//   - tenantId: string (required, 1..128 chars, immutable)
+//   - videoId: string (required, 1..128 chars, immutable)
+//   - teacherId: string (required, 1..128 chars)
+//   - teacherName: string (optional, max 200 chars)
+//   - videoTitle: string (optional, max 300 chars)
+//   - codeHash: string (required, 1..128 chars, immutable)
+//   - codePrefix: string (required, 1..32 chars)
+//   - maxAllowedSessions / maxUses: number (optional, >= 1)
+//   - timesUsed: number (optional, >= 0)
+//   - status: string (required, active/used/redeemed/revoked/expired)
+//   - studentId / redeemedByStudentId: string (optional, max 128 chars)
+//   - studentName / redeemedByStudentName: string (optional, max 200 chars)
+//   - redeemedAt, expiresAt: string/timestamp (optional)
+//   - createdAt, updatedAt: string/timestamp (optional)
+//
+// Collection: center_video_entitlements
+// Document ID: {entitlementId} ({studentId}_{videoId})
+// Fields:
+//   - id: string (required, 1..256 chars, matches {studentId}_{videoId})
+//   - tenantId: string (required, 1..128 chars, immutable)
+//   - studentId: string (required, 1..128 chars, immutable)
+//   - studentName: string (optional, max 200 chars)
+//   - videoId: string (required, 1..128 chars, immutable)
+//   - videoTitle: string (optional, max 300 chars)
+//   - codeId: string (optional, max 128 chars)
+//   - maxSessions: number (required, >= 1)
+//   - consumedSessions: number (required, >= 0)
+//   - lastWatchedAt / lastSessionAt: string/timestamp (optional)
+//   - status: string (optional, active/consumed/revoked/expired)
+//   - isActive: bool (optional)
+//   - grantedAt, expiresAt: string/timestamp (optional)
+//   - createdAt, updatedAt: string/timestamp (optional)
+//
+// Collection: center_video_sessions
+// Document ID: {sessionId}
+// Fields:
+//   - id: string (required, 1..128 chars, immutable)
+//   - tenantId: string (required, 1..128 chars, immutable)
+//   - videoId: string (required, 1..128 chars, immutable)
+//   - studentId: string (required, 1..128 chars, immutable)
+//   - studentName: string (optional, max 200 chars)
+//   - sessionToken: string (required, 1..128 chars, immutable)
+//   - watchedSeconds: number (required, >= 0)
+//   - totalDurationSeconds: number (required, >= 0)
+//   - completedThreshold: number/bool (optional)
+//   - completionPercentage: number (optional, 0..100)
+//   - isCountedSession: bool (optional)
+//   - ipAddress: string (optional, max 128 chars)
+//   - userAgent: string (optional, max 500 chars)
+//   - recordedAt, startedAt, endedAt: string/timestamp (optional)
+//   - createdAt, updatedAt: string/timestamp (optional)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -821,6 +906,145 @@ service cloud.firestore {
         data.quantityInStock is number &&
         data.quantityInStock >= 0 &&
         data.quantityInStock <= 1000000 &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64) || data.updatedAt is timestamp);
+    }
+
+    function isValidEducationalVideo(data) {
+      let allowedKeys = [
+        'id', 'tenantId', 'teacherId', 'teacherName', 'title', 'description',
+        'youtubeUrl', 'sourceUrl', 'sourceType', 'youtubeVideoId', 'thumbnailUrl',
+        'stageId', 'stage', 'stageName', 'gradeId', 'grade', 'gradeName',
+        'subjectId', 'subjectName', 'unitName', 'lessonName', 'assignedGroupIds',
+        'maxAllowedSessions', 'maxAuthorizedViews', 'durationSeconds',
+        'isFreePreview', 'isPublished', 'status', 'accessPolicy',
+        'availableFrom', 'expirationDate', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(['id', 'tenantId', 'teacherId', 'title', 'youtubeVideoId']) &&
+        data.keys().hasOnly(allowedKeys) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        isValidTenantId(data.tenantId) &&
+        data.teacherId is string && data.teacherId.size() > 0 && data.teacherId.size() <= 128 &&
+        (!('teacherName' in data) || data.teacherName == null || (data.teacherName is string && data.teacherName.size() <= 200)) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 300 &&
+        (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 5000)) &&
+        data.youtubeVideoId is string && data.youtubeVideoId.size() > 0 && data.youtubeVideoId.size() <= 64 &&
+        (!('youtubeUrl' in data) || data.youtubeUrl == null || (data.youtubeUrl is string && data.youtubeUrl.size() <= 1024)) &&
+        (!('sourceUrl' in data) || data.sourceUrl == null || (data.sourceUrl is string && data.sourceUrl.size() <= 1024)) &&
+        (!('sourceType' in data) || (data.sourceType is string && data.sourceType in ['youtube', 'vimeo', 'hosted'])) &&
+        (!('thumbnailUrl' in data) || data.thumbnailUrl == null || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 1024)) &&
+        (!('stageId' in data) || data.stageId == null || (data.stageId is string && data.stageId.size() <= 128)) &&
+        (!('stage' in data) || data.stage == null || (data.stage is string && data.stage.size() <= 128)) &&
+        (!('stageName' in data) || data.stageName == null || (data.stageName is string && data.stageName.size() <= 128)) &&
+        (!('gradeId' in data) || data.gradeId == null || (data.gradeId is string && data.gradeId.size() <= 128)) &&
+        (!('grade' in data) || data.grade == null || (data.grade is string && data.grade.size() <= 128)) &&
+        (!('gradeName' in data) || data.gradeName == null || (data.gradeName is string && data.gradeName.size() <= 128)) &&
+        (!('subjectId' in data) || data.subjectId == null || (data.subjectId is string && data.subjectId.size() <= 128)) &&
+        (!('subjectName' in data) || data.subjectName == null || (data.subjectName is string && data.subjectName.size() <= 128)) &&
+        (!('unitName' in data) || data.unitName == null || (data.unitName is string && data.unitName.size() <= 200)) &&
+        (!('lessonName' in data) || data.lessonName == null || (data.lessonName is string && data.lessonName.size() <= 200)) &&
+        (!('assignedGroupIds' in data) || (data.assignedGroupIds is list && data.assignedGroupIds.size() <= 100)) &&
+        (!('maxAllowedSessions' in data) || (data.maxAllowedSessions is number && data.maxAllowedSessions >= 1 && data.maxAllowedSessions <= 1000)) &&
+        (!('maxAuthorizedViews' in data) || (data.maxAuthorizedViews is number && data.maxAuthorizedViews >= 1 && data.maxAuthorizedViews <= 1000)) &&
+        (!('durationSeconds' in data) || (data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 86400)) &&
+        (!('isFreePreview' in data) || data.isFreePreview is bool) &&
+        (!('isPublished' in data) || data.isPublished is bool) &&
+        (!('status' in data) || (data.status is string && data.status in ['draft', 'published', 'archived'])) &&
+        (!('accessPolicy' in data) || (data.accessPolicy is string && data.accessPolicy in ['open_for_group', 'requires_code'])) &&
+        (!('availableFrom' in data) || data.availableFrom == null || (data.availableFrom is string && data.availableFrom.size() <= 64) || data.availableFrom is timestamp) &&
+        (!('expirationDate' in data) || data.expirationDate == null || (data.expirationDate is string && data.expirationDate.size() <= 64) || data.expirationDate is timestamp) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64) || data.updatedAt is timestamp);
+    }
+
+    function isValidVideoActivationCode(data) {
+      let allowedKeys = [
+        'id', 'tenantId', 'videoId', 'teacherId', 'teacherName', 'videoTitle',
+        'codeHash', 'codePrefix', 'maxAllowedSessions', 'maxUses', 'timesUsed',
+        'status', 'studentId', 'studentName', 'redeemedByStudentId', 'redeemedByStudentName',
+        'redeemedAt', 'expiresAt', 'createdAt', 'updatedAt'
+      ];
+      let validStatuses = ['active', 'used', 'redeemed', 'revoked', 'expired'];
+      return data.keys().hasAll(['id', 'tenantId', 'videoId', 'teacherId', 'codeHash', 'codePrefix', 'status']) &&
+        data.keys().hasOnly(allowedKeys) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        isValidTenantId(data.tenantId) &&
+        data.videoId is string && data.videoId.size() > 0 && data.videoId.size() <= 128 &&
+        data.teacherId is string && data.teacherId.size() > 0 && data.teacherId.size() <= 128 &&
+        (!('teacherName' in data) || data.teacherName == null || (data.teacherName is string && data.teacherName.size() <= 200)) &&
+        (!('videoTitle' in data) || data.videoTitle == null || (data.videoTitle is string && data.videoTitle.size() <= 300)) &&
+        data.codeHash is string && data.codeHash.size() > 0 && data.codeHash.size() <= 128 &&
+        data.codePrefix is string && data.codePrefix.size() > 0 && data.codePrefix.size() <= 32 &&
+        (!('maxAllowedSessions' in data) || (data.maxAllowedSessions is number && data.maxAllowedSessions >= 1 && data.maxAllowedSessions <= 1000)) &&
+        (!('maxUses' in data) || (data.maxUses is number && data.maxUses >= 1 && data.maxUses <= 1000)) &&
+        (!('timesUsed' in data) || (data.timesUsed is number && data.timesUsed >= 0 && data.timesUsed <= 1000)) &&
+        data.status is string && data.status in validStatuses &&
+        (!('studentId' in data) || data.studentId == null || (data.studentId is string && data.studentId.size() <= 128)) &&
+        (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 200)) &&
+        (!('redeemedByStudentId' in data) || data.redeemedByStudentId == null || (data.redeemedByStudentId is string && data.redeemedByStudentId.size() <= 128)) &&
+        (!('redeemedByStudentName' in data) || data.redeemedByStudentName == null || (data.redeemedByStudentName is string && data.redeemedByStudentName.size() <= 200)) &&
+        (!('redeemedAt' in data) || data.redeemedAt == null || (data.redeemedAt is string && data.redeemedAt.size() <= 64) || data.redeemedAt is timestamp) &&
+        (!('expiresAt' in data) || data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64) || data.expiresAt is timestamp) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64) || data.updatedAt is timestamp);
+    }
+
+    function isValidVideoEntitlement(data) {
+      let allowedKeys = [
+        'id', 'tenantId', 'studentId', 'studentName', 'videoId', 'videoTitle',
+        'codeId', 'maxSessions', 'consumedSessions', 'lastWatchedAt', 'lastSessionAt',
+        'status', 'isActive', 'grantedAt', 'expiresAt', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(['id', 'tenantId', 'studentId', 'videoId', 'maxSessions', 'consumedSessions']) &&
+        data.keys().hasOnly(allowedKeys) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 256 &&
+        isValidTenantId(data.tenantId) &&
+        data.studentId is string && data.studentId.size() > 0 && data.studentId.size() <= 128 &&
+        data.videoId is string && data.videoId.size() > 0 && data.videoId.size() <= 128 &&
+        data.id == data.studentId + '_' + data.videoId &&
+        (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 200)) &&
+        (!('videoTitle' in data) || data.videoTitle == null || (data.videoTitle is string && data.videoTitle.size() <= 300)) &&
+        (!('codeId' in data) || data.codeId == null || (data.codeId is string && data.codeId.size() <= 128)) &&
+        data.maxSessions is number && data.maxSessions >= 1 && data.maxSessions <= 1000 &&
+        data.consumedSessions is number && data.consumedSessions >= 0 && data.consumedSessions <= 1000 &&
+        (!('lastWatchedAt' in data) || data.lastWatchedAt == null || (data.lastWatchedAt is string && data.lastWatchedAt.size() <= 64) || data.lastWatchedAt is timestamp) &&
+        (!('lastSessionAt' in data) || data.lastSessionAt == null || (data.lastSessionAt is string && data.lastSessionAt.size() <= 64) || data.lastSessionAt is timestamp) &&
+        (!('status' in data) || (data.status is string && data.status.size() <= 64)) &&
+        (!('isActive' in data) || data.isActive is bool) &&
+        (!('grantedAt' in data) || (data.grantedAt is string && data.grantedAt.size() <= 64) || data.grantedAt is timestamp) &&
+        (!('expiresAt' in data) || data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64) || data.expiresAt is timestamp) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64) || data.updatedAt is timestamp);
+    }
+
+    function isValidVideoPlaybackSession(data) {
+      let allowedKeys = [
+        'id', 'tenantId', 'videoId', 'studentId', 'studentName', 'sessionToken',
+        'watchedSeconds', 'totalDurationSeconds', 'completedThreshold',
+        'completionPercentage', 'isCountedSession', 'ipAddress', 'userAgent',
+        'recordedAt', 'startedAt', 'endedAt', 'createdAt', 'updatedAt'
+      ];
+      return data.keys().hasAll([
+          'id', 'tenantId', 'videoId', 'studentId', 'sessionToken',
+          'watchedSeconds', 'totalDurationSeconds'
+        ]) &&
+        data.keys().hasOnly(allowedKeys) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        isValidTenantId(data.tenantId) &&
+        data.videoId is string && data.videoId.size() > 0 && data.videoId.size() <= 128 &&
+        data.studentId is string && data.studentId.size() > 0 && data.studentId.size() <= 128 &&
+        data.sessionToken is string && data.sessionToken.size() > 0 && data.sessionToken.size() <= 128 &&
+        (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 200)) &&
+        data.watchedSeconds is number && data.watchedSeconds >= 0 && data.watchedSeconds <= 86400 &&
+        data.totalDurationSeconds is number && data.totalDurationSeconds >= 0 && data.totalDurationSeconds <= 86400 &&
+        (!('completedThreshold' in data) || data.completedThreshold is number || data.completedThreshold is bool) &&
+        (!('completionPercentage' in data) || (data.completionPercentage is number && data.completionPercentage >= 0 && data.completionPercentage <= 100)) &&
+        (!('isCountedSession' in data) || data.isCountedSession is bool) &&
+        (!('ipAddress' in data) || data.ipAddress == null || (data.ipAddress is string && data.ipAddress.size() <= 128)) &&
+        (!('userAgent' in data) || data.userAgent == null || (data.userAgent is string && data.userAgent.size() <= 500)) &&
+        (!('recordedAt' in data) || (data.recordedAt is string && data.recordedAt.size() <= 64) || data.recordedAt is timestamp) &&
+        (!('startedAt' in data) || (data.startedAt is string && data.startedAt.size() <= 64) || data.startedAt is timestamp) &&
+        (!('endedAt' in data) || (data.endedAt is string && data.endedAt.size() <= 64) || data.endedAt is timestamp) &&
         (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64) || data.createdAt is timestamp) &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64) || data.updatedAt is timestamp);
     }
@@ -1419,7 +1643,168 @@ service cloud.firestore {
       allow delete: if isPlatformOwner() || isCenterAdmin(resource.data.tenantId);
     }
 
-    // 28. Default closed guardrail
+    // 28. Educational Video LMS: center_videos
+    match /center_videos/{videoId} {
+      allow read: if isStaffMember(resource.data.tenantId) || (
+        isSignedIn() && (
+          resource.data.isPublished == true ||
+          ('status' in resource.data && resource.data.status == 'published')
+        )
+      );
+
+      allow create: if (
+        isPlatformOwner() ||
+        isCenterAdmin(request.resource.data.tenantId) || (
+          isActiveStaff() &&
+          matchesTenant(request.resource.data.tenantId) &&
+          staffRole() == 'TEACHER' &&
+          matchesTeacher(request.resource.data.teacherId)
+        )
+      ) &&
+      request.resource.data.id == videoId &&
+      isValidTenantId(request.resource.data.tenantId) &&
+      request.resource.data.title is string && request.resource.data.title.size() > 0 &&
+      request.resource.data.youtubeVideoId is string && request.resource.data.youtubeVideoId.size() > 0 &&
+      (!('maxAllowedSessions' in request.resource.data) || (request.resource.data.maxAllowedSessions is number && request.resource.data.maxAllowedSessions >= 1)) &&
+      isValidEducationalVideo(request.resource.data);
+
+      allow update: if (
+        isPlatformOwner() ||
+        isCenterAdmin(resource.data.tenantId) || (
+          isActiveStaff() &&
+          matchesTenant(resource.data.tenantId) &&
+          staffRole() == 'TEACHER' &&
+          matchesTeacher(resource.data.teacherId)
+        )
+      ) &&
+      request.resource.data.tenantId == resource.data.tenantId &&
+      request.resource.data.id == resource.data.id &&
+      isValidEducationalVideo(request.resource.data);
+
+      allow delete: if isPlatformOwner() ||
+        isCenterAdmin(resource.data.tenantId) || (
+          isActiveStaff() &&
+          matchesTenant(resource.data.tenantId) &&
+          staffRole() == 'TEACHER' &&
+          matchesTeacher(resource.data.teacherId)
+        );
+    }
+
+    // 29. Educational Video LMS: center_video_codes
+    match /center_video_codes/{codeId} {
+      allow read: if isPlatformOwner() ||
+        isCenterAdmin(resource.data.tenantId) || (
+          isActiveStaff() &&
+          matchesTenant(resource.data.tenantId) &&
+          staffRole() == 'TEACHER' &&
+          matchesTeacher(resource.data.teacherId)
+        );
+
+      allow create: if (
+        isPlatformOwner() ||
+        isCenterAdmin(request.resource.data.tenantId) || (
+          isActiveStaff() &&
+          matchesTenant(request.resource.data.tenantId) &&
+          staffRole() == 'TEACHER' &&
+          matchesTeacher(request.resource.data.teacherId)
+        )
+      ) &&
+      request.resource.data.id == codeId &&
+      isValidTenantId(request.resource.data.tenantId) &&
+      isValidVideoActivationCode(request.resource.data);
+
+      allow update: if (
+        isPlatformOwner() ||
+        isCenterAdmin(resource.data.tenantId) || (
+          isActiveStaff() &&
+          matchesTenant(resource.data.tenantId) &&
+          staffRole() == 'TEACHER' &&
+          matchesTeacher(resource.data.teacherId)
+        )
+      ) &&
+      request.resource.data.tenantId == resource.data.tenantId &&
+      request.resource.data.id == resource.data.id &&
+      request.resource.data.codeHash == resource.data.codeHash &&
+      isValidVideoActivationCode(request.resource.data);
+
+      allow delete: if isPlatformOwner() || isCenterAdmin(resource.data.tenantId);
+    }
+
+    // 30. Educational Video LMS: center_video_entitlements
+    match /center_video_entitlements/{entitlementId} {
+      allow read: if isStaffMember(resource.data.tenantId) || (
+        isSignedIn() && (
+          request.auth.uid == resource.data.studentId ||
+          isStudentOwner(resource.data)
+        )
+      );
+
+      allow create: if (
+        isPlatformOwner() ||
+        isCenterAdmin(request.resource.data.tenantId) || (
+          isActiveStaff() &&
+          matchesTenant(request.resource.data.tenantId) &&
+          staffRole() == 'TEACHER'
+        )
+      ) &&
+      entitlementId == request.resource.data.studentId + '_' + request.resource.data.videoId &&
+      request.resource.data.id == entitlementId &&
+      isValidTenantId(request.resource.data.tenantId) &&
+      isValidVideoEntitlement(request.resource.data);
+
+      allow update: if (
+        isPlatformOwner() ||
+        isCenterAdmin(resource.data.tenantId) || (
+          isActiveStaff() &&
+          matchesTenant(resource.data.tenantId) &&
+          staffRole() == 'TEACHER'
+        )
+      ) &&
+      entitlementId == resource.data.studentId + '_' + resource.data.videoId &&
+      request.resource.data.tenantId == resource.data.tenantId &&
+      request.resource.data.id == resource.data.id &&
+      request.resource.data.studentId == resource.data.studentId &&
+      request.resource.data.videoId == resource.data.videoId &&
+      isValidVideoEntitlement(request.resource.data);
+
+      allow delete: if isPlatformOwner() || isCenterAdmin(resource.data.tenantId);
+    }
+
+    // 31. Educational Video LMS: center_video_sessions
+    match /center_video_sessions/{sessionId} {
+      allow read: if isStaffMember(resource.data.tenantId) || (
+        isSignedIn() && (
+          request.auth.uid == resource.data.studentId ||
+          isStudentOwner(resource.data)
+        )
+      );
+
+      allow create: if isSignedIn() && (
+        isStaffMember(request.resource.data.tenantId) ||
+        request.auth.uid == request.resource.data.studentId
+      ) &&
+      request.resource.data.id == sessionId &&
+      isValidTenantId(request.resource.data.tenantId) &&
+      isValidVideoPlaybackSession(request.resource.data);
+
+      allow update: if (
+        isPlatformOwner() ||
+        isCenterAdmin(resource.data.tenantId) || (
+          isSignedIn() &&
+          request.auth.uid == resource.data.studentId
+        )
+      ) &&
+      request.resource.data.tenantId == resource.data.tenantId &&
+      request.resource.data.id == resource.data.id &&
+      request.resource.data.studentId == resource.data.studentId &&
+      request.resource.data.videoId == resource.data.videoId &&
+      request.resource.data.sessionToken == resource.data.sessionToken &&
+      isValidVideoPlaybackSession(request.resource.data);
+
+      allow delete: if isPlatformOwner() || isCenterAdmin(resource.data.tenantId);
+    }
+
+    // 32. Default closed guardrail
     match /{document=**} {
       allow read, write: if false;
     }

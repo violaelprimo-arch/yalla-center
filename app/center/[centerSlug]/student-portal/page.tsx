@@ -14,6 +14,9 @@ import {
   ExternalLink,
   Award,
   Bell,
+  ChevronLeft,
+  User,
+  Video,
 } from 'lucide-react';
 import { useTenant } from '@/components/layout/tenant-provider';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
@@ -54,7 +57,7 @@ export default function StudentPortalPage() {
   const token = masterData.auth.idToken;
   const dal = useMemo(() => getDataProvider(token || undefined), [token]);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'timetable' | 'attendance' | 'grades' | 'finance' | 'materials'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'timetable' | 'attendance' | 'grades' | 'finance' | 'materials' | 'videos'>('overview');
   const [loading, setLoading] = useState(true);
   const [studentRecord, setStudentRecord] = useState<User | null>(null);
   const [enrollments, setEnrollments] = useState<StudentEnrollmentDetail[]>([]);
@@ -199,6 +202,7 @@ export default function StudentPortalPage() {
         </div>
       </div>
 
+<<<<<<< HEAD
       {/* Personal KPI Metrics */}
       <StaggeredCardGrid columns={4}>
         <AnimatedMetric
@@ -244,6 +248,7 @@ export default function StudentPortalPage() {
             { id: 'attendance', label: 'سجل الحضور', icon: <CheckCircle2 className="w-4 h-4" /> },
             { id: 'grades', label: 'الدرجات والاختبارات', icon: <Award className="w-4 h-4" /> },
             { id: 'materials', label: 'المذكرات والملازم', icon: <FileText className="w-4 h-4" /> },
+            { id: 'videos', label: 'الفيديوهات التعليمية', icon: <Video className="w-4 h-4" /> },
             { id: 'finance', label: 'المدفوعات', icon: <Wallet className="w-4 h-4" /> },
           ]}
         />
@@ -516,6 +521,44 @@ export default function StudentPortalPage() {
                 </tbody>
               </table>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Tab Content: Educational Videos LMS */}
+      {(activeTab === 'overview' || activeTab === 'videos') && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+              <Video className="w-5 h-5 text-brand-cyan-600" />
+              <span>الفيديوهات والمحاضرات التعليمية (LMS)</span>
+            </h2>
+            <Link href={`/center/${tenant.slug}/student-portal/videos`}>
+              <Button size="sm" variant="outline" className="text-xs font-bold gap-1.5 h-8">
+                <span>عرض جميع الفيديوهات وأكواد التفعيل</span>
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </Button>
+            </Link>
+          </div>
+
+          <div className="p-6 rounded-2xl border border-brand-cyan-500/20 bg-gradient-to-r from-card via-brand-cyan-500/5 to-card flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-brand-cyan-500/10 border border-brand-cyan-500/30 text-brand-cyan-600 dark:text-brand-cyan-400 flex items-center justify-center font-bold shrink-0">
+                <Video className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-foreground">المحاضرات والشروحات المسجلة</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  تفعيل أكواد المشاهدة وحصص المراجعة مباشرة مع مؤقت استهلاك الجلسات وحماية العلامة المائية.
+                </p>
+              </div>
+            </div>
+            <Link href={`/center/${tenant.slug}/student-portal/videos`}>
+              <Button variant="cyan" size="sm" className="text-xs font-bold gap-2 whitespace-nowrap">
+                <span>دخول منصة الفيديوهات</span>
+                <ChevronLeft className="w-4 h-4" />
+              </Button>
+            </Link>
           </div>
         </div>
       )}
