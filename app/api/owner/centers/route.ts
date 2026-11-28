@@ -7,6 +7,7 @@ import {
   verifyFirebaseIdToken,
   type StaffMembershipRecord,
 } from '@/lib/firebase/server';
+import { createOrUpdateCenterAdminCredentials } from '@/lib/firebase/center-admin-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,7 +73,7 @@ export async function GET(req: NextRequest) {
 // POST /api/owner/centers — Provision or update a center in Cloud Firestore
 export async function POST(req: NextRequest) {
   try {
-    const { store } = await verifyOwner(req);
+    const { store, bearer } = await verifyOwner(req);
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
       return reply({ success: false, error: 'بيانات الطلب غير صالحة' }, 400);
@@ -163,6 +164,29 @@ export async function POST(req: NextRequest) {
       },
     ]);
 
+    if (tenantData.adminUsername || body.adminPassword) {
+      try {
+        await createOrUpdateCenterAdminCredentials(
+          store,
+          {
+            tenantId: requestedId,
+            tenantSlug: cleanSlug,
+            adminUsername: tenantData.adminUsername || `admin_${cleanSlug}`,
+            adminPassword:
+              typeof body.adminPassword === 'string' && body.adminPassword.trim()
+                ? body.adminPassword.trim()
+                : undefined,
+            adminEmail: tenantData.adminEmail || undefined,
+            adminName: tenantData.adminName || undefined,
+            adminPhone: tenantData.adminPhone || undefined,
+          },
+          bearer
+        );
+      } catch (adminErr) {
+        console.warn('Center admin provisioning warning:', adminErr);
+      }
+    }
+
     return reply({ success: true, center: tenantData });
   } catch (error) {
     if (error instanceof FirebaseAuthError) {
@@ -176,7 +200,7 @@ export async function POST(req: NextRequest) {
 // PATCH /api/owner/centers — Update status, AI balance, or subscription dates in Cloud Firestore
 export async function PATCH(req: NextRequest) {
   try {
-    const { store } = await verifyOwner(req);
+    const { store, bearer } = await verifyOwner(req);
     const body = await req.json().catch(() => null);
     const id = typeof body?.id === 'string' ? body.id.trim() : '';
     if (!id) {
@@ -187,6 +211,55 @@ export async function PATCH(req: NextRequest) {
     const existing = await store.getDocument<Record<string, unknown>>(docPath);
     if (!existing.exists) {
       return reply({ success: false, error: 'السنتر غير موجود في قاعدة البيانات السحابية' }, 404);
+    }
+
+    if (body.action === 'updateCredentials') {
+      const username = typeof body.adminUsername === 'string' ? body.adminUsername.trim() : '';
+      if (!username) {
+        return reply({ success: false, error: 'اسم المستخدم لمدير السنتر مطلوب' }, 400);
+      }
+
+      const credResult = await createOrUpdateCenterAdminCredentials(
+        store,
+        {
+          tenantId: id,
+          tenantSlug:
+            (existing.data.slug as string) || id.replace(/^tenant-/, '').replace(/-\d+$/, ''),
+          adminUsername: username,
+          adminPassword:
+            typeof body.adminPassword === 'string' && body.adminPassword.trim()
+              ? body.adminPassword.trim()
+              : undefined,
+          adminEmail:
+            typeof body.adminEmail === 'string' && body.adminEmail.trim()
+              ? body.adminEmail.trim()
+              : (existing.data.adminEmail as string | undefined),
+          adminName:
+            typeof body.adminName === 'string' && body.adminName.trim()
+              ? body.adminName.trim()
+              : (existing.data.adminName as string | undefined),
+          adminPhone:
+            typeof body.adminPhone === 'string' && body.adminPhone.trim()
+              ? body.adminPhone.trim()
+              : (existing.data.adminPhone as string | undefined),
+          previousUsername:
+            typeof existing.data.adminUsername === 'string' ? existing.data.adminUsername : undefined,
+        },
+        bearer
+      );
+
+      const refreshedDoc = await store.getDocument<Record<string, unknown>>(docPath);
+      return reply({
+        success: true,
+        message: credResult.message,
+        credentials: {
+          username: credResult.username,
+          email: credResult.email,
+        },
+        center: refreshedDoc.exists
+          ? refreshedDoc.data
+          : { ...existing.data, adminUsername: username },
+      });
     }
 
     const updated = {

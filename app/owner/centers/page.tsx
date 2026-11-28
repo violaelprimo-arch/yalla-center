@@ -27,6 +27,8 @@ import {
   FileText,
   Key,
   Eye,
+  EyeOff,
+  Trash2,
   Check,
   ArrowRight,
   ArrowLeft,
@@ -62,7 +64,14 @@ export default function OwnerCentersPage() {
   const [selectedCenter, setSelectedCenter] = useState<CenterExtended | null>(null);
   const [financialCenter, setFinancialCenter] = useState<CenterExtended | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'info' | 'subscription' | 'limits' | 'ai' | 'support'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'credentials' | 'subscription' | 'limits' | 'ai' | 'support'>('info');
+  const [editAdminUsername, setEditAdminUsername] = useState<string>('');
+  const [editAdminPassword, setEditAdminPassword] = useState<string>('');
+  const [showAdminPassword, setShowAdminPassword] = useState<boolean>(false);
+  const [isUpdatingCredentials, setIsUpdatingCredentials] = useState<boolean>(false);
+  const [credentialsSuccess, setCredentialsSuccess] = useState<string | null>(null);
+  const [credentialsError, setCredentialsError] = useState<string | null>(null);
+  const [isDeletingCenter, setIsDeletingCenter] = useState<boolean>(false);
 
   // AI Allocation form inside center details
   const [aiUnitsToAdd, setAiUnitsToAdd] = useState<number>(50);
@@ -83,6 +92,7 @@ export default function OwnerCentersPage() {
     adminEmail: '',
     adminPhone: '',
     adminUsername: '',
+    adminPassword: '',
     // Step 3: Plan & Frequency
     planId: 'plan-pro',
     billingFrequency: 'monthly' as BillingFrequency,
@@ -368,6 +378,85 @@ export default function OwnerCentersPage() {
     }
   };
 
+  // Update Center Admin Credentials (Username & Password)
+  const handleUpdateCredentials = async () => {
+    if (!selectedCenter) return;
+    setCredentialsError(null);
+    setCredentialsSuccess(null);
+    setIsUpdatingCredentials(true);
+    try {
+      const token = await getFreshFirebaseIdToken().catch(() => null);
+      if (!token) {
+        setCredentialsError('يلزم تسجيل الدخول بحساب مالك المنصة لحفظ التعديلات.');
+        return;
+      }
+      const res = await fetch('/api/owner/centers', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          id: selectedCenter.id,
+          action: 'updateCredentials',
+          adminUsername: editAdminUsername,
+          adminPassword: editAdminPassword || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setCredentialsError(data?.error || 'تعذّر تحديث بيانات تسجيل الدخول في السحابة.');
+        return;
+      }
+      setCredentialsSuccess(
+        `تم حفظ بيانات الدخول بنجاح! اسم المستخدم لمدير السنتر: ${data.credentials?.username || editAdminUsername}`
+      );
+      if (data.center) {
+        setSelectedCenter(mapFirestoreCenter(data.center));
+      }
+      setEditAdminPassword('');
+      await reloadData();
+    } catch (err: any) {
+      setCredentialsError(err.message || 'حدث خطأ في الاتصال بالسيرفر.');
+    } finally {
+      setIsUpdatingCredentials(false);
+    }
+  };
+
+  // Delete Center (for QA or removed centers)
+  const handleDeleteCenter = async (center: CenterExtended) => {
+    if (!confirm(`هل أنت متأكد من رغبتك في حذف سنتر «${center.nameAr}» نهائياً من قاعدة البيانات السحابية؟`)) {
+      return;
+    }
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setIsDeletingCenter(true);
+    try {
+      const token = await getFreshFirebaseIdToken().catch(() => null);
+      if (!token) {
+        setErrorMessage('يلزم تسجيل الدخول بحساب مالك المنصة لإتمام الحذف.');
+        return;
+      }
+      const res = await fetch(`/api/owner/centers?id=${encodeURIComponent(center.id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setErrorMessage(data?.error || 'تعذّر حذف السنتر من السحابة.');
+        return;
+      }
+      setIsDetailsOpen(false);
+      setSelectedCenter(null);
+      await reloadData();
+      setStatusMessage(`تم حذف سنتر «${center.nameAr}» نهائياً من السحابة.`);
+    } catch {
+      setErrorMessage('حدث خطأ في الاتصال أثناء حذف السنتر.');
+    } finally {
+      setIsDeletingCenter(false);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200" dir="rtl">
       {/* Page Header */}
@@ -636,6 +725,11 @@ export default function OwnerCentersPage() {
                     size="sm"
                     onClick={() => {
                       setSelectedCenter(center);
+                      setEditAdminUsername(center.adminUsername || `admin_${center.slug}`);
+                      setEditAdminPassword('');
+                      setCredentialsSuccess(null);
+                      setCredentialsError(null);
+                      setActiveTab('info');
                       setIsDetailsOpen(true);
                     }}
                     className="h-8 text-xs font-bold px-2.5 gap-1"
@@ -868,22 +962,56 @@ export default function OwnerCentersPage() {
                     </label>
 
                     <label className="text-xs space-y-1 block">
-                      <span className="font-bold text-foreground">اسم المستخدم</span>
+                      <span className="font-bold text-foreground">اسم المستخدم لمدير السنتر</span>
                       <input
                         type="text"
                         placeholder="awael_admin"
                         value={wizardData.adminUsername}
                         onChange={(e) => setWizardData({ ...wizardData, adminUsername: e.target.value })}
-                        className="w-full h-9 px-3 rounded-xl border border-border bg-background text-xs font-mono"
+                        className="w-full h-9 px-3 rounded-xl border border-border bg-background text-xs font-mono font-bold"
                         dir="ltr"
                       />
                     </label>
+
+                    <label className="text-xs space-y-1 block">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-foreground">كلمة المرور لمدير السنتر</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const gen = 'Yalla@' + Math.random().toString(36).substring(2, 8) + '!' + Math.floor(Math.random() * 90 + 10);
+                            setWizardData({ ...wizardData, adminPassword: gen });
+                            setShowAdminPassword(true);
+                          }}
+                          className="text-[10px] text-brand-cyan-600 dark:text-brand-cyan-400 hover:underline font-bold"
+                        >
+                          توليد كلمة مرور قوية
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <input
+                          type={showAdminPassword ? 'text' : 'password'}
+                          placeholder="كلمة مرور من 8 أحرف على الأقل"
+                          value={wizardData.adminPassword}
+                          onChange={(e) => setWizardData({ ...wizardData, adminPassword: e.target.value })}
+                          className="w-full h-9 px-3 pe-9 rounded-xl border border-border bg-background text-xs font-mono"
+                          dir="ltr"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowAdminPassword(!showAdminPassword)}
+                          className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        >
+                          {showAdminPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </label>
                   </div>
 
-                  <div className="p-3 rounded-2xl bg-muted/40 border border-border text-[11px] text-muted-foreground flex items-center gap-2">
-                    <Key className="w-4 h-4 text-purple-400 shrink-0" />
+                  <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                    <Key className="w-4 h-4 text-emerald-500 shrink-0" />
                     <span>
-                      سيتم إرسال رابط تفعيل الحساب وتعيين كلمة المرور المشفرة مباشرة إلى بريد المدير عبر Firebase Auth دون إرسال كلمات مرور صريحة.
+                      سيتم تهيئة حساب المدير فوراً باسم المستخدم وكلمة المرور المحددة، ليتمكن صاحب السنتر من تسجيل الدخول مباشرة وبدء إدارة مركزه.
                     </span>
                   </div>
                 </div>
@@ -1198,6 +1326,7 @@ export default function OwnerCentersPage() {
             <div className="flex border-b border-border px-5 gap-4 text-xs font-bold overflow-x-auto">
               {[
                 { id: 'info', label: 'البيانات والهوية' },
+                { id: 'credentials', label: 'بيانات الدخول والحساب' },
                 { id: 'subscription', label: 'الاشتراك والباقة' },
                 { id: 'limits', label: 'الحدود والصلاحيات' },
                 { id: 'ai', label: 'وحدات الـ AI' },
@@ -1239,6 +1368,25 @@ export default function OwnerCentersPage() {
                       <span className="text-muted-foreground block text-[10px]">العنوان التشغيلي</span>
                       <strong className="text-foreground text-xs mt-0.5 block">{selectedCenter.address}</strong>
                     </div>
+
+                    <div className="p-3 rounded-xl bg-background border border-border col-span-2 flex items-center justify-between">
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">اسم مستخدم الدخول (Username)</span>
+                        <strong className="text-foreground text-xs mt-0.5 block font-mono">
+                          {selectedCenter.adminUsername || `admin_${selectedCenter.slug}`}
+                        </strong>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setActiveTab('credentials')}
+                        className="text-xs font-bold gap-1 text-brand-cyan-600 border-brand-cyan-500/30"
+                      >
+                        <Key className="w-3.5 h-3.5" />
+                        <span>تعديل بيانات الدخول</span>
+                      </Button>
+                    </div>
                   </div>
 
                   <div className="pt-2 flex items-center justify-between">
@@ -1252,6 +1400,139 @@ export default function OwnerCentersPage() {
                     >
                       {selectedCenter.status === 'suspended' ? 'إعادة التفعيل الآن' : 'إيقاف مؤقت'}
                     </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Tab: Credentials (Username & Password for Center Owner) */}
+              {activeTab === 'credentials' && (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-2xl bg-brand-cyan-500/10 border border-brand-cyan-500/20 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <Key className="w-4 h-4 text-brand-cyan-500 shrink-0" />
+                      <strong className="text-xs font-bold text-foreground">
+                        بيانات تسجيل دخول صاحب السنتر (الحساب الإداري)
+                      </strong>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      يمكنك من هنا تعيين وتحديث اسم المستخدم (Username) وكلمة المرور (Password) التي يستخدمها صاحب السنتر لتسجيل الدخول إلى بوابته عبر صفحة /login.
+                    </p>
+                  </div>
+
+                  {credentialsSuccess && (
+                    <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{credentialsSuccess}</span>
+                    </div>
+                  )}
+
+                  {credentialsError && (
+                    <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{credentialsError}</span>
+                    </div>
+                  )}
+
+                  <div className="space-y-3 p-4 rounded-2xl border border-border bg-background/50">
+                    <div>
+                      <label className="block text-[11px] font-bold text-muted-foreground mb-1">
+                        اسم المستخدم لمدير السنتر (Username) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={editAdminUsername}
+                        onChange={(e) => setEditAdminUsername(e.target.value)}
+                        placeholder="elmaher_admin"
+                        className="w-full h-9 px-3 rounded-xl border border-border bg-background text-xs font-mono font-bold"
+                        dir="ltr"
+                      />
+                      <span className="text-[10px] text-muted-foreground mt-0.5 block">
+                        يقبل حروف إنجليزية وأرقام وشرطة أو نقطة فقط (3 - 32 حرفاً).
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-muted-foreground mb-1">
+                        كلمة المرور الجديدة (New Password)
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showAdminPassword ? 'text' : 'password'}
+                          value={editAdminPassword}
+                          onChange={(e) => setEditAdminPassword(e.target.value)}
+                          placeholder="اتركها فارغة إذا كنت تريد الإبقاء على كلمة المرور الحالية"
+                          className="w-full h-9 px-3 pe-9 rounded-xl border border-border bg-background text-xs font-mono"
+                          dir="ltr"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowAdminPassword(!showAdminPassword)}
+                          className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        >
+                          {showAdminPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                      <span className="text-[10px] text-muted-foreground mt-0.5 block">
+                        يجب ألا تقل كلمة المرور عن 8 أحرف في حالة تعيينها أو تغييرها.
+                      </span>
+                    </div>
+
+                    <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border mt-3">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        disabled={isUpdatingCredentials || !editAdminUsername.trim()}
+                        onClick={handleUpdateCredentials}
+                        className="text-xs font-bold gap-1.5"
+                      >
+                        <Key className="w-3.5 h-3.5" />
+                        <span>{isUpdatingCredentials ? 'جاري الحفظ على السحابة...' : 'حفظ وتحديث بيانات الدخول'}</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const randPass =
+                            'Yalla@' +
+                            Math.random().toString(36).substring(2, 8) +
+                            '!' +
+                            Math.floor(Math.random() * 90 + 10);
+                          setEditAdminPassword(randPass);
+                          setShowAdminPassword(true);
+                        }}
+                        className="text-xs font-medium"
+                      >
+                        توليد كلمة مرور قوية
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Danger Zone: Delete Center for QA / Disposable centers */}
+                  <div className="p-4 rounded-2xl border border-rose-500/20 bg-rose-500/5 space-y-2 mt-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <strong className="text-xs font-bold text-rose-600 dark:text-rose-400 block">
+                          حذف السنتر نهائياً (إدارة المنصة)
+                        </strong>
+                        <p className="text-[10px] text-muted-foreground">
+                          حذف هذا السنتر من قائمة المنصة وقاعدة البيانات السحابية (مخصص للتجارب أو المراكز المنتهية).
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={isDeletingCenter}
+                        onClick={() => handleDeleteCenter(selectedCenter)}
+                        className="text-xs font-bold shrink-0 gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{isDeletingCenter ? 'جاري الحذف...' : 'حذف السنتر'}</span>
+                      </Button>
+                    </div>
                   </div>
                 </div>
               )}

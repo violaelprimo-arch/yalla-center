@@ -9,12 +9,16 @@ import {
   AlertCircle,
   ShieldAlert,
   UserCheck,
+  Key,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { useTenant } from '@/components/layout/tenant-provider';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { getDataProvider } from '@/lib/dal/factory';
 import { validateProfilePhotoUpdate } from '@/lib/security/rbac';
+import { getFreshFirebaseIdToken } from '@/lib/firebase/client';
 
 export default function ProfilePage() {
   const params = useParams();
@@ -25,11 +29,80 @@ export default function ProfilePage() {
   const [isUpdatingPhoto, setIsUpdatingPhoto] = useState(false);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
+  // Center Administrator & Owner Credentials Management
+  const isCenterAdminOrOwner = currentRole === 'CENTER_ADMIN' || currentRole === 'PLATFORM_OWNER';
+  const [adminUsernameInput, setAdminUsernameInput] = useState(currentUser?.username || `admin_${centerSlug}`);
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isUpdatingCredentials, setIsUpdatingCredentials] = useState(false);
+  const [credMessage, setCredMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+
   useEffect(() => {
     if (currentUser?.avatarUrl) {
       setAvatarUrlInput(currentUser.avatarUrl);
     }
+    if (currentUser?.username) {
+      setAdminUsernameInput(currentUser.username);
+    }
   }, [currentUser]);
+
+  const handleCredentialsUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCredMessage(null);
+
+    const cleanUsername = adminUsernameInput.trim().toLowerCase();
+    if (!cleanUsername) {
+      setCredMessage({ text: 'يرجى إدخال اسم المستخدم', type: 'error' });
+      return;
+    }
+
+    if (newPasswordInput && newPasswordInput.length < 8) {
+      setCredMessage({ text: 'كلمة المرور يجب ألا تقل عن 8 أحرف', type: 'error' });
+      return;
+    }
+
+    if (newPasswordInput && newPasswordInput !== confirmPasswordInput) {
+      setCredMessage({ text: 'كلمة المرور وتأكيدها غير متطابقين', type: 'error' });
+      return;
+    }
+
+    setIsUpdatingCredentials(true);
+    try {
+      const token = masterData?.auth?.idToken || (await getFreshFirebaseIdToken().catch(() => null));
+      const res = await fetch(`/api/center/${encodeURIComponent(centerSlug)}/admin/credentials`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          username: cleanUsername,
+          password: newPasswordInput.trim() || undefined,
+        }),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'تعذّر تحديث بيانات تسجيل الدخول في السحابة');
+      }
+
+      setCredMessage({
+        text: `تم تحديث بيانات تسجيل الدخول بنجاح! اسم المستخدم المعتمد: ${data.username || cleanUsername}`,
+        type: 'success',
+      });
+      setNewPasswordInput('');
+      setConfirmPasswordInput('');
+      if (data.username) {
+        setAdminUsernameInput(data.username);
+        setCurrentUser({ ...currentUser, username: data.username });
+      }
+    } catch (err: any) {
+      setCredMessage({ text: err.message || 'حدث خطأ أثناء حفظ البيانات', type: 'error' });
+    } finally {
+      setIsUpdatingCredentials(false);
+    }
+  };
 
   if (!currentUser) {
     return (
@@ -215,6 +288,123 @@ export default function ProfilePage() {
           </form>
         </div>
       </div>
+
+      {/* Section: Admin Credentials Management (Exclusive for Center Admin & Owner) */}
+      {isCenterAdminOrOwner && (
+        <div className="card-elevated p-6 rounded-2xl border border-brand-cyan-500/30 bg-gradient-to-r from-card via-card to-brand-cyan-500/5 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Key className="w-5 h-5 text-brand-cyan-600 dark:text-brand-cyan-400 shrink-0" />
+              <div>
+                <h2 className="text-lg font-bold text-foreground">بيانات تسجيل الدخول (اسم المستخدم وكلمة المرور)</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  بصفتك مديراً للسنتر، يمكنك تغيير وتحديث اسم المستخدم وكلمة المرور التي تستخدمها للدخول إلى المنصة عبر /login.
+                </p>
+              </div>
+            </div>
+            <Badge variant="cyan" className="font-bold text-xs py-1 self-start sm:self-center">
+              حساب صاحب السنتر
+            </Badge>
+          </div>
+
+          {credMessage && (
+            <div
+              className={`p-3.5 rounded-xl text-xs font-bold border flex items-center gap-2 ${
+                credMessage.type === 'success'
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                  : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+              }`}
+            >
+              {credMessage.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+              )}
+              <span>{credMessage.text}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleCredentialsUpdate} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1.5">
+                  اسم المستخدم الحالي / الجديد (Username) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={adminUsernameInput}
+                  onChange={(e) => setAdminUsernameInput(e.target.value)}
+                  placeholder="elmaher_admin"
+                  required
+                  className="w-full px-4 py-2.5 text-xs sm:text-sm font-mono font-bold rounded-xl border border-border bg-background text-foreground focus:ring-2 focus:ring-brand-cyan-500 focus:outline-none transition-all"
+                  dir="ltr"
+                />
+                <span className="text-[10px] text-muted-foreground mt-1 block">
+                  اسم المستخدم لتسجيل الدخول السريع بدلاً من البريد الإلكتروني.
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1.5">
+                  كلمة المرور الجديدة (New Password)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                    placeholder="اتركها فارغة إذا لم ترغب بتغييرها"
+                    className="w-full px-4 py-2.5 pe-10 text-xs sm:text-sm font-mono rounded-xl border border-border bg-background text-foreground focus:ring-2 focus:ring-brand-cyan-500 focus:outline-none transition-all"
+                    dir="ltr"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <span className="text-[10px] text-muted-foreground mt-1 block">
+                  8 أحرف على الأقل في حال الرغبة بتغيير كلمة المرور.
+                </span>
+              </div>
+
+              {newPasswordInput && (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-foreground mb-1.5">
+                    تأكيد كلمة المرور الجديدة <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={confirmPasswordInput}
+                    onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                    placeholder="أعد إدخال كلمة المرور الجديدة"
+                    required
+                    className="w-full px-4 py-2.5 text-xs sm:text-sm font-mono rounded-xl border border-border bg-background text-foreground focus:ring-2 focus:ring-brand-cyan-500 focus:outline-none transition-all"
+                    dir="ltr"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-border">
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={isUpdatingCredentials || !adminUsernameInput.trim()}
+                className="h-10 text-xs sm:text-sm px-6 font-bold gap-1.5 shadow-soft-sm"
+              >
+                <Key className="w-4 h-4" />
+                <span>{isUpdatingCredentials ? 'جاري الحفظ على السحابة...' : 'حفظ وتحديث بيانات الدخول'}</span>
+              </Button>
+              <span className="text-[11px] text-muted-foreground">
+                يتم تحديث الجلسة والتحقق السحابي فور الحفظ
+              </span>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Section 2: Administrative and Academic Data (Disabled & ReadOnly for Students/Teachers) */}
       <div className="card-elevated p-6 rounded-2xl border border-border space-y-6">

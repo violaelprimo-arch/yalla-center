@@ -134,6 +134,7 @@ export interface User {
   tenantId?: string;
   role: UserRole;
   fullName: string;
+  username?: string;
   email?: string;
   phone?: string;
   avatarUrl?: string;
