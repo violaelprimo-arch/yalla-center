@@ -8,7 +8,10 @@ import {
 } from '@/lib/firebase/server';
 import { getArabicAuthErrorMessage } from '@/lib/firebase/errors';
 import { DEFAULT_FIREBASE_WEB_CONFIG } from '@/lib/firebase/client';
-import { teacherPasswordEmail } from '@/lib/teachers/profile';
+import {
+  lookupSystemUsernameRecord,
+  resolveUsernameCandidateEmails,
+} from '@/lib/auth/username-resolution';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,15 +56,6 @@ function checkRateLimit(
 
 function clearRateLimit(key: string): void {
   rateLimitMap.delete(key);
-}
-
-interface SystemUsernameDoc {
-  username: string;
-  email: string;
-  uid?: string;
-  tenantId?: string;
-  tenantSlug?: string;
-  teacherId?: string;
 }
 
 export async function POST(req: NextRequest) {
@@ -117,34 +111,15 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      let targetEmail = trimmedIdentifier.toLowerCase();
+      const resolved = await resolveUsernameCandidateEmails({
+        identifier: trimmedIdentifier,
+        tenants: allTenants,
+        lookupSystemUsername: lookupSystemUsernameRecord,
+      });
+      mappedTenantSlug = resolved.mappedTenantSlug;
 
-      if (targetEmail === 'owner') {
-        targetEmail = 'owner@yallacenter.com';
-      } else if (targetEmail === 'admin') {
-        targetEmail = 'admin@yallacenter.com';
-      } else if (!targetEmail.includes('@')) {
-        const username = targetEmail;
-        try {
-          const store = await createServerFirestoreStore({ callerIdToken: '', requireServiceAccount: true });
-          const usernameDoc = await store.getDocument<SystemUsernameDoc>(`system_usernames/${username}`);
-          if (usernameDoc.exists && usernameDoc.data?.email) {
-            targetEmail = usernameDoc.data.email;
-            mappedTenantSlug = usernameDoc.data.tenantSlug || null;
-          } else {
-            const candidateTenant = allTenants[0]?.slug;
-            if (!candidateTenant) {
-              return reply({ error: 'تعذّر تحديد المركز لهذا الحساب. سجّل الدخول بالبريد الإلكتروني.' }, 400);
-            }
-            targetEmail = teacherPasswordEmail(candidateTenant, username);
-          }
-        } catch {
-          const candidateTenant = allTenants[0]?.slug;
-          if (!candidateTenant) {
-            return reply({ error: 'تعذّر تحديد المركز لهذا الحساب. سجّل الدخول بالبريد الإلكتروني.' }, 400);
-          }
-          targetEmail = teacherPasswordEmail(candidateTenant, username);
-        }
+      if (resolved.candidates.length === 0) {
+        return reply({ error: 'تعذّر تحديد المركز لهذا الحساب. سجّل الدخول بالبريد الإلكتروني.' }, 400);
       }
 
       const apiKey =
@@ -173,24 +148,30 @@ export async function POST(req: NextRequest) {
         return { authRes, authData };
       };
 
-      let { authRes, authData } = await signInWithEmail(targetEmail);
+      let targetEmail = resolved.candidates[0];
+      let authRes!: Response;
+      let authData: {
+        idToken?: string;
+        localId?: string;
+        email?: string;
+        displayName?: string;
+        error?: { message?: string };
+      } = {};
 
-      // Migrated teachers originally created under al-maher keep +al-maher in Firebase Auth
-      const primaryCode = authData.error?.message || '';
-      const candidateTenantSlug = allTenants[0]?.slug || '';
-      if (
-        (!authRes.ok || !authData.idToken) &&
-        !trimmedIdentifier.includes('@') &&
-        candidateTenantSlug === 'elmaher' &&
-        targetEmail === teacherPasswordEmail('elmaher', trimmedIdentifier) &&
-        (primaryCode.includes('INVALID_LOGIN_CREDENTIALS') || primaryCode.includes('EMAIL_NOT_FOUND'))
-      ) {
-        const legacyEmail = teacherPasswordEmail('al-maher', trimmedIdentifier);
-        const legacyAttempt = await signInWithEmail(legacyEmail);
-        if (legacyAttempt.authRes.ok && legacyAttempt.authData.idToken) {
-          authRes = legacyAttempt.authRes;
-          authData = legacyAttempt.authData;
-          targetEmail = legacyEmail;
+      for (const candidateEmail of resolved.candidates) {
+        targetEmail = candidateEmail;
+        const attempt = await signInWithEmail(candidateEmail);
+        authRes = attempt.authRes;
+        authData = attempt.authData;
+        if (authRes.ok && authData.idToken && authData.localId) {
+          break;
+        }
+        const errCode = authData.error?.message || '';
+        if (
+          errCode.includes('TOO_MANY_ATTEMPTS') ||
+          (!errCode.includes('INVALID_LOGIN_CREDENTIALS') && !errCode.includes('EMAIL_NOT_FOUND'))
+        ) {
+          break;
         }
       }
 

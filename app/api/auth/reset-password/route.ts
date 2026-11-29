@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerFirestoreStore } from '@/lib/firebase/server';
 import { DEFAULT_FIREBASE_WEB_CONFIG } from '@/lib/firebase/client';
 import { getDataProvider } from '@/lib/dal/factory';
-import { teacherPasswordEmail } from '@/lib/teachers/profile';
+import {
+  lookupSystemUsernameRecord,
+  resolveUsernameCandidateEmails,
+} from '@/lib/auth/username-resolution';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,12 +13,6 @@ function reply(body: object, status = 200) {
     status,
     headers: { 'Cache-Control': 'no-store' },
   });
-}
-
-interface SystemUsernameDoc {
-  username: string;
-  email: string;
-  tenantSlug?: string;
 }
 
 export async function POST(req: NextRequest) {
@@ -36,31 +32,14 @@ export async function POST(req: NextRequest) {
       return reply({ error: 'يرجى إدخال اسم المستخدم أو البريد الإلكتروني' }, 400);
     }
 
-    let targetEmail = trimmedIdentifier;
-
-    if (!trimmedIdentifier.includes('@')) {
-      const username = trimmedIdentifier;
-      try {
-        const store = await createServerFirestoreStore({ callerIdToken: '', requireServiceAccount: true });
-        const usernameDoc = await store.getDocument<SystemUsernameDoc>(`system_usernames/${username}`);
-        if (usernameDoc.exists && usernameDoc.data?.email) {
-          targetEmail = usernameDoc.data.email;
-        } else {
-          const dal = getDataProvider();
-          const allTenants = await dal.getTenants();
-          const defaultTenant = allTenants[0];
-          if (!defaultTenant?.slug) {
-            return reply({
-              success: true,
-              message: 'إذا كان هذا الحساب مسجلاً في المنصة، فستصلك رسالة إعادة ضبط كلمة المرور على البريد الإلكتروني المسجل.',
-            });
-          }
-          targetEmail = teacherPasswordEmail(defaultTenant.slug, username);
-        }
-      } catch {
-        targetEmail = `${username}@auth.yallacenter.com`;
-      }
-    }
+    const dal = getDataProvider();
+    const allTenants = await dal.getTenants().catch(() => []);
+    const resolved = await resolveUsernameCandidateEmails({
+      identifier: trimmedIdentifier,
+      tenants: allTenants,
+      lookupSystemUsername: lookupSystemUsernameRecord,
+    });
+    const targetEmail = resolved.candidates[0] || `${trimmedIdentifier}@auth.yallacenter.com`;
 
     const apiKey =
       process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim() ||

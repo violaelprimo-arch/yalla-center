@@ -32,6 +32,11 @@ export interface Tenant {
   logoUrl?: string;
   phone?: string;
   address?: string;
+  email?: string;
+  adminName?: string;
+  adminEmail?: string;
+  adminPhone?: string;
+  adminUsername?: string;
   subscriptionPlan: 'starter' | 'pro' | 'enterprise';
   isActive: boolean;
   settings: {

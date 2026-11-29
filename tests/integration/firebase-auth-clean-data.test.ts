@@ -9,6 +9,8 @@ import { InMemoryTransactionalFirestoreStore } from '../helpers/in-memory-firest
 import { emptyTeacherInput, type TeacherInput } from '@/lib/teachers/profile';
 import { FirestoreRestClient } from '@/lib/firebase/firestore-rest';
 import { FirestoreDataProvider } from '@/lib/dal/firestore-provider';
+import { resolveUsernameCandidateEmails } from '@/lib/auth/username-resolution';
+import * as dalFactory from '@/lib/dal/factory';
 
 describe('Firebase Auth, Clean Data & Empty States Integration', () => {
   beforeEach(() => {
@@ -376,6 +378,123 @@ describe('Firebase Auth, Clean Data & Empty States Integration', () => {
         const parsed = JSON.parse(capturedCommitBody!);
         expect(parsed.writes[0].update.fields.studentCode.stringValue).toBe('054-3240');
         expect(parsed.writes[0].update.fields.avatarUrl.stringValue).toBe('https://example.com/avatar.png');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
+  describe('TASK 4 — Center adminUsername & multi-tenant username login resolution', () => {
+    it('resolves center adminUsername and multi-tenant teacher fallback emails in priority order', async () => {
+      const resolvedAdmin = await resolveUsernameCandidateEmails({
+        identifier: 'Elmaher',
+        tenants: [
+          {
+            id: 'tenant-other-001',
+            slug: 'other-center',
+            nameAr: 'سنتر آخر',
+            subscriptionPlan: 'pro',
+            isActive: true,
+            settings: { currency: 'EGP', enableWhatsApp: true, enableFCM: true },
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+          {
+            id: 'tenant-elmaher-001',
+            slug: 'elmaher',
+            nameAr: 'سنتر الماهر',
+            adminUsername: 'elmaher',
+            adminEmail: 'admin_elmaher@elmaher.yallacenter.local',
+            subscriptionPlan: 'pro',
+            isActive: true,
+            settings: { currency: 'EGP', enableWhatsApp: true, enableFCM: true },
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+        lookupSystemUsername: async () => null,
+      });
+
+      expect(resolvedAdmin.mappedTenantSlug).toBe('elmaher');
+      expect(resolvedAdmin.candidates[0]).toBe('admin_elmaher@elmaher.yallacenter.local');
+      expect(resolvedAdmin.candidates).toContain('elmaher+elmaher@teachers.yalla-center.invalid');
+      expect(resolvedAdmin.candidates).toContain('elmaher+al-maher@teachers.yalla-center.invalid');
+      expect(resolvedAdmin.candidates).toContain('elmaher+other-center@teachers.yalla-center.invalid');
+    });
+
+    it('authenticates center admin when logging in with adminUsername mapped to adminEmail', async () => {
+      const mockDal = new MockDataProvider({ empty: true });
+      await mockDal.createTenant({
+        id: 'tenant-elmaher-001',
+        slug: 'elmaher',
+        nameAr: 'سنتر الماهر',
+        adminUsername: 'elmaher',
+        adminEmail: 'admin_elmaher@elmaher.yallacenter.local',
+        subscriptionPlan: 'pro',
+        isActive: true,
+        settings: { currency: 'EGP', enableWhatsApp: true, enableFCM: true },
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      });
+      vi.spyOn(dalFactory, 'getDataProvider').mockReturnValue(mockDal);
+
+      const attemptedEmails: string[] = [];
+      const mockFetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+        if (String(url).includes('accounts:signInWithPassword')) {
+          const parsedBody = JSON.parse(String(init?.body || '{}')) as { email?: string };
+          attemptedEmails.push(parsedBody.email || '');
+          if (parsedBody.email === 'admin_elmaher@elmaher.yallacenter.local') {
+            return new Response(
+              JSON.stringify({
+                idToken: 'mock-admin-id-token',
+                localId: 'firebase-elmaher-admin-uid',
+                email: 'admin_elmaher@elmaher.yallacenter.local',
+                displayName: 'مدير سنتر الماهر',
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+          }
+          return new Response(
+            JSON.stringify({ error: { message: 'INVALID_LOGIN_CREDENTIALS' } }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (String(url).includes('/documents/staff_memberships/firebase-elmaher-admin-uid')) {
+          return new Response(
+            JSON.stringify({
+              name: 'projects/yalla-center/databases/(default)/documents/staff_memberships/firebase-elmaher-admin-uid',
+              fields: {
+                uid: { stringValue: 'firebase-elmaher-admin-uid' },
+                tenantId: { stringValue: 'tenant-elmaher-001' },
+                role: { stringValue: 'CENTER_ADMIN' },
+                isActive: { booleanValue: true },
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        throw new Error(`Unexpected fetch URL in login test: ${String(url)}`);
+      });
+
+      vi.stubGlobal('fetch', mockFetch);
+      try {
+        const req = new NextRequest('http://localhost:3000/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            identifier: 'elmaher',
+            password: 'AdminPassword123!',
+          }),
+        });
+
+        const res = await loginHandler(req);
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.authenticated).toBe(true);
+        expect(data.user.role).toBe('CENTER_ADMIN');
+        expect(data.user.email).toBe('admin_elmaher@elmaher.yallacenter.local');
+        expect(data.defaultRedirectUrl).toBe('/center/elmaher');
+        expect(attemptedEmails[0]).toBe('admin_elmaher@elmaher.yallacenter.local');
       } finally {
         vi.unstubAllGlobals();
       }
