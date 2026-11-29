@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDataProvider } from '@/lib/dal/factory';
 import {
   authorizeVideoUser,
+  resolveRequestAuthorization,
   getVideoById,
   updateEducationalVideo,
   deleteEducationalVideo,
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       return reply({ error: 'السنتر غير متاح' }, 404);
     }
 
-    const authHeader = req.headers.get('authorization');
+    const authHeader = resolveRequestAuthorization(req);
     const { store, uid, role } = await authorizeVideoUser(authHeader, tenant.id);
 
     const video = await getVideoById(store, tenant.id, videoId);
@@ -70,7 +71,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
       return reply({ error: 'السنتر غير متاح' }, 404);
     }
 
-    const authHeader = req.headers.get('authorization');
+    const authHeader = resolveRequestAuthorization(req);
     const { store, uid, role, isStaff } = await authorizeVideoUser(authHeader, tenant.id);
 
     if (role !== 'TEACHER' && role !== 'CENTER_ADMIN' && role !== 'PLATFORM_OWNER' && !isStaff) {
@@ -80,7 +81,8 @@ export async function PUT(req: NextRequest, { params }: Params) {
     const body = await req.json().catch(() => null);
     if (!body) return reply({ error: 'بيانات غير صالحة' }, 400);
 
-    const updated = await updateEducationalVideo(store, tenant.id, videoId, uid, body);
+    const canManageAll = role === 'CENTER_ADMIN' || role === 'PLATFORM_OWNER';
+    const updated = await updateEducationalVideo(store, tenant.id, videoId, uid, body, canManageAll);
     return reply({ success: true, video: updated });
   } catch (cause) {
     return failure(cause);
@@ -96,14 +98,15 @@ export async function DELETE(req: NextRequest, { params }: Params) {
       return reply({ error: 'السنتر غير متاح' }, 404);
     }
 
-    const authHeader = req.headers.get('authorization');
+    const authHeader = resolveRequestAuthorization(req);
     const { store, uid, role, isStaff } = await authorizeVideoUser(authHeader, tenant.id);
 
     if (role !== 'TEACHER' && role !== 'CENTER_ADMIN' && role !== 'PLATFORM_OWNER' && !isStaff) {
       return reply({ error: 'صلاحية الحذف غير ممنوحة' }, 403);
     }
 
-    await deleteEducationalVideo(store, tenant.id, videoId, uid);
+    const canManageAll = role === 'CENTER_ADMIN' || role === 'PLATFORM_OWNER';
+    await deleteEducationalVideo(store, tenant.id, videoId, uid, canManageAll);
     return reply({ success: true, message: 'تم حذف الفيديو بنجاح' });
   } catch (cause) {
     return failure(cause);

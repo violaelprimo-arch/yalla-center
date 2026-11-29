@@ -28,11 +28,13 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { VideoEditorModal } from '@/components/videos/video-editor-modal';
 import { CodeGeneratorModal } from '@/components/videos/code-generator-modal';
 import { YouTubePlayer } from '@/components/videos/youtube-player';
+import { getVideoAuthHeaders } from '@/lib/videos/client';
 import type { EducationalVideo, VideoCreateInput } from '@/lib/videos/types';
 
 export default function CenterVideosManagementPage() {
-  const { tenant, currentUser } = useTenant();
+  const { tenant, currentUser, masterData } = useTenant();
   const centerSlug = tenant.slug;
+  const authToken = masterData.auth.idToken;
 
   const [videos, setVideos] = useState<EducationalVideo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,7 +52,8 @@ export default function CenterVideosManagementPage() {
     try {
       setLoading(true);
       setError('');
-      const res = await fetch(`/api/center/${centerSlug}/videos`);
+      const headers = await getVideoAuthHeaders(authToken);
+      const res = await fetch(`/api/center/${centerSlug}/videos`, { headers });
       const data = await res.json();
       if (data.success) {
         setVideos(data.videos || []);
@@ -62,7 +65,7 @@ export default function CenterVideosManagementPage() {
     } finally {
       setLoading(false);
     }
-  }, [centerSlug]);
+  }, [centerSlug, authToken]);
 
   useEffect(() => {
     fetchVideos();
@@ -75,9 +78,10 @@ export default function CenterVideosManagementPage() {
       : `/api/center/${centerSlug}/videos`;
     const method = isEdit ? 'PUT' : 'POST';
 
+    const headers = await getVideoAuthHeaders(authToken, true);
     const res = await fetch(url, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         ...input,
         teacherName: currentUser.fullName,
@@ -97,8 +101,10 @@ export default function CenterVideosManagementPage() {
     }
 
     try {
+      const headers = await getVideoAuthHeaders(authToken);
       const res = await fetch(`/api/center/${centerSlug}/videos/${videoId}`, {
         method: 'DELETE',
+        headers,
       });
       const data = await res.json();
       if (data.success) {
@@ -165,7 +171,7 @@ export default function CenterVideosManagementPage() {
         <div className="card-elevated p-4 rounded-xl border border-border">
           <span className="text-[11px] text-muted-foreground block">فيديوهات منشورة</span>
           <span className="text-2xl font-black text-emerald-500 mt-1 block">
-            {videos.filter((v) => v.isPublished).length}
+            {videos.filter((v) => v.isPublished ?? v.status === 'published').length}
           </span>
         </div>
         <div className="card-elevated p-4 rounded-xl border border-border">
@@ -297,10 +303,10 @@ export default function CenterVideosManagementPage() {
                         </Badge>
                       )}
                       <Badge
-                        variant={video.isPublished ? 'success' : 'outline'}
+                        variant={(video.isPublished ?? video.status === 'published') ? 'success' : 'outline'}
                         className="text-[10px] font-bold"
                       >
-                        {video.isPublished ? 'منشور' : 'مسودة'}
+                        {(video.isPublished ?? video.status === 'published') ? 'منشور' : 'مسودة'}
                       </Badge>
                     </div>
                   </div>
@@ -328,7 +334,7 @@ export default function CenterVideosManagementPage() {
                 <CardContent className="px-4 pb-3 space-y-2 text-xs">
                   <div className="flex items-center justify-between text-muted-foreground text-[11px] pt-1 border-t border-border/60">
                     <span>المعلم: <strong className="text-foreground">{video.teacherName || 'غير محدد'}</strong></span>
-                    <span>{video.maxAllowedSessions} جلسات</span>
+                    <span>{video.maxAllowedSessions ?? video.maxAuthorizedViews ?? 5} جلسات</span>
                   </div>
                 </CardContent>
               </div>

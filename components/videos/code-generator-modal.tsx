@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { X, Key, Copy, Check, AlertTriangle, RefreshCw, Trash2, ShieldCheck, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { getVideoAuthHeaders } from '@/lib/videos/client';
 import type { EducationalVideo, VideoActivationCode } from '@/lib/videos/types';
 
 export interface CodeGeneratorModalProps {
@@ -32,7 +33,8 @@ export function CodeGeneratorModal({
     try {
       setLoading(true);
       setError('');
-      const res = await fetch(`/api/center/${centerSlug}/videos/codes?videoId=${video.id}`);
+      const headers = await getVideoAuthHeaders();
+      const res = await fetch(`/api/center/${centerSlug}/videos/codes?videoId=${video.id}`, { headers });
       const data = await res.json();
       if (data.success) {
         setCodes(data.codes);
@@ -58,9 +60,10 @@ export function CodeGeneratorModal({
     try {
       setGenerating(true);
       setError('');
+      const headers = await getVideoAuthHeaders(undefined, true);
       const res = await fetch(`/api/center/${centerSlug}/videos/codes`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           videoId: video.id,
           count,
@@ -84,8 +87,10 @@ export function CodeGeneratorModal({
 
   const handleRevoke = async (codeId: string) => {
     try {
+      const headers = await getVideoAuthHeaders();
       const res = await fetch(`/api/center/${centerSlug}/videos/codes?codeId=${codeId}`, {
         method: 'DELETE',
+        headers,
       });
       const data = await res.json();
       if (data.success) {

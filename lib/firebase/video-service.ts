@@ -6,11 +6,12 @@
 import {
   createServerFirestoreStore,
   extractBearerToken,
+  hasPlatformOwnerClaim,
+  resolveVerifiedMembership,
   verifyFirebaseIdToken,
   type ILessonScoreStore,
 } from './server';
 import type { FirestoreWriteOperation } from './firestore-rest';
-import { authorizeMasterData } from './master-data-service';
 import type {
   EducationalVideo,
   VideoActivationCode,
@@ -39,6 +40,16 @@ const CODES_COLLECTION = 'center_video_codes';
 const ENTITLEMENTS_COLLECTION = 'center_video_entitlements';
 const SESSIONS_COLLECTION = 'center_video_sessions';
 
+export function resolveRequestAuthorization(req: {
+  headers: { get(name: string): string | null };
+  cookies?: { get(name: string): { value: string } | undefined };
+}): string | null {
+  const header = req.headers.get('authorization');
+  if (header?.trim()) return header;
+  const cookieToken = req.cookies?.get('yc_token')?.value?.trim();
+  return cookieToken ? `Bearer ${cookieToken}` : null;
+}
+
 /**
  * Authorize caller for video management or playback.
  */
@@ -61,8 +72,18 @@ export async function authorizeVideoUser(
     requireServiceAccount: false,
   });
 
-  const isStaff = await authorizeMasterData(store, uid, tenantId, false, email, rawClaims).catch(() => false);
-  const role = (rawClaims?.role as string) || (isStaff ? 'STAFF' : 'STUDENT');
+  const membership = await resolveVerifiedMembership(store, uid, rawClaims);
+  const isPlatformOwner =
+    hasPlatformOwnerClaim(rawClaims) || membership?.role === 'PLATFORM_OWNER';
+  const isTenantStaff = Boolean(
+    membership && membership.isActive && membership.tenantId === tenantId
+  );
+  const role = isPlatformOwner
+    ? 'PLATFORM_OWNER'
+    : isTenantStaff
+      ? membership!.role
+      : 'STUDENT';
+  const isStaff = isPlatformOwner || isTenantStaff;
 
   return { store, uid, email, role, isStaff };
 }
@@ -150,6 +171,9 @@ export async function createEducationalVideo(
 
   const id = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const now = new Date().toISOString();
+  const status = input.status || 'published';
+  const maxSessions =
+    input.maxAuthorizedViews && input.maxAuthorizedViews > 0 ? input.maxAuthorizedViews : 5;
 
   const newVideo: EducationalVideo = {
     id,
@@ -157,7 +181,7 @@ export async function createEducationalVideo(
     teacherId,
     teacherName,
     title: input.title.trim(),
-    description: input.description?.trim(),
+    description: input.description?.trim() || undefined,
     sourceType: 'youtube',
     sourceUrl: input.sourceUrl.trim(),
     youtubeVideoId,
@@ -165,14 +189,17 @@ export async function createEducationalVideo(
     grade: input.grade,
     subjectId: input.subjectId,
     subjectName: input.subjectName,
-    unitName: input.unitName?.trim(),
-    lessonName: input.lessonName?.trim(),
+    unitName: input.unitName?.trim() || undefined,
+    lessonName: input.lessonName?.trim() || undefined,
     assignedGroupIds: input.assignedGroupIds || [],
-    status: input.status || 'published',
+    status,
+    isPublished: status === 'published',
+    isFreePreview: false,
     availableFrom: input.availableFrom,
     expirationDate: input.expirationDate,
     accessPolicy: input.accessPolicy || 'open_for_group',
-    maxAuthorizedViews: input.maxAuthorizedViews && input.maxAuthorizedViews > 0 ? input.maxAuthorizedViews : 5,
+    maxAuthorizedViews: maxSessions,
+    maxAllowedSessions: maxSessions,
     thumbnailUrl: `https://img.youtube.com/vi/${youtubeVideoId}/hqdefault.jpg`,
     createdAt: now,
     updatedAt: now,
@@ -197,14 +224,15 @@ export async function updateEducationalVideo(
   tenantId: string,
   videoId: string,
   teacherId: string,
-  updates: Partial<VideoCreateInput>
+  updates: Partial<VideoCreateInput>,
+  canManageAll = false
 ): Promise<EducationalVideo> {
   const existing = await getVideoById(store, tenantId, videoId);
   if (!existing) {
     throw new VideoServiceError(404, 'الفيديو التعليمي غير موجود');
   }
 
-  if (existing.teacherId !== teacherId && !existing.teacherId.includes(teacherId)) {
+  if (!canManageAll && existing.teacherId !== teacherId && !existing.teacherId.includes(teacherId)) {
     throw new VideoServiceError(403, 'غير مصرح لك بتعديل هذا الفيديو');
   }
 
@@ -219,10 +247,14 @@ export async function updateEducationalVideo(
     sourceUrl = updates.sourceUrl.trim();
   }
 
+  const nextStatus = updates.status || existing.status;
+  const nextMaxSessions =
+    updates.maxAuthorizedViews || existing.maxAuthorizedViews || existing.maxAllowedSessions || 5;
+
   const updated: EducationalVideo = {
     ...existing,
     title: updates.title?.trim() || existing.title,
-    description: updates.description !== undefined ? updates.description.trim() : existing.description,
+    description: updates.description !== undefined ? updates.description.trim() || undefined : existing.description,
     sourceUrl,
     youtubeVideoId,
     thumbnailUrl: `https://img.youtube.com/vi/${youtubeVideoId}/hqdefault.jpg`,
@@ -230,14 +262,16 @@ export async function updateEducationalVideo(
     grade: updates.grade || existing.grade,
     subjectId: updates.subjectId || existing.subjectId,
     subjectName: updates.subjectName || existing.subjectName,
-    unitName: updates.unitName !== undefined ? updates.unitName.trim() : existing.unitName,
-    lessonName: updates.lessonName !== undefined ? updates.lessonName.trim() : existing.lessonName,
+    unitName: updates.unitName !== undefined ? updates.unitName.trim() || undefined : existing.unitName,
+    lessonName: updates.lessonName !== undefined ? updates.lessonName.trim() || undefined : existing.lessonName,
     assignedGroupIds: updates.assignedGroupIds || existing.assignedGroupIds,
-    status: updates.status || existing.status,
+    status: nextStatus,
+    isPublished: nextStatus === 'published',
     availableFrom: updates.availableFrom,
     expirationDate: updates.expirationDate,
     accessPolicy: updates.accessPolicy || existing.accessPolicy,
-    maxAuthorizedViews: updates.maxAuthorizedViews || existing.maxAuthorizedViews,
+    maxAuthorizedViews: nextMaxSessions,
+    maxAllowedSessions: nextMaxSessions,
     updatedAt: new Date().toISOString(),
   };
 
@@ -259,14 +293,15 @@ export async function deleteEducationalVideo(
   store: ILessonScoreStore,
   tenantId: string,
   videoId: string,
-  teacherId: string
+  teacherId: string,
+  canManageAll = false
 ): Promise<void> {
   const existing = await getVideoById(store, tenantId, videoId);
   if (!existing) {
     throw new VideoServiceError(404, 'الفيديو التعليمي غير موجود');
   }
 
-  if (existing.teacherId !== teacherId) {
+  if (!canManageAll && existing.teacherId !== teacherId) {
     throw new VideoServiceError(403, 'غير مصرح لك بحذف هذا الفيديو');
   }
 

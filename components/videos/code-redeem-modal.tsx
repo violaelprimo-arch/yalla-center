@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { X, Key, CheckCircle2, AlertTriangle, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { getVideoAuthHeaders } from '@/lib/videos/client';
 import type { EducationalVideo, VideoStudentEntitlement } from '@/lib/videos/types';
 
 export interface CodeRedeemModalProps {
@@ -34,9 +35,10 @@ export function CodeRedeemModal({
     try {
       setIsSubmitting(true);
       setError('');
+      const headers = await getVideoAuthHeaders(undefined, true);
       const res = await fetch(`/api/center/${centerSlug}/videos/redeem`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           code: code.trim(),
           studentName,

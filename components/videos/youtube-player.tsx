@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Play, Pause, AlertTriangle, Eye, ShieldCheck, Lock } from 'lucide-react';
+import { getVideoAuthHeaders } from '@/lib/videos/client';
 import { buildPolicyCompliantEmbedUrl } from '@/lib/videos/youtube-utils';
 
 export interface YouTubePlayerProps {
@@ -51,9 +52,10 @@ export function YouTubePlayer({
   const reportProgress = useCallback(
     async (seconds: number) => {
       try {
+        const headers = await getVideoAuthHeaders(undefined, true);
         const res = await fetch(`/api/center/${centerSlug}/videos/playback`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             videoId,
             sessionToken,

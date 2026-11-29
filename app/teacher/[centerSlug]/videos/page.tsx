@@ -27,11 +27,13 @@ import { Badge } from '@/components/ui/badge';
 import { VideoEditorModal } from '@/components/videos/video-editor-modal';
 import { CodeGeneratorModal } from '@/components/videos/code-generator-modal';
 import { YouTubePlayer } from '@/components/videos/youtube-player';
+import { getVideoAuthHeaders } from '@/lib/videos/client';
 import type { EducationalVideo, VideoCreateInput } from '@/lib/videos/types';
 
 export default function TeacherVideosPage() {
-  const { tenant, currentUser } = useTenant();
+  const { tenant, currentUser, masterData } = useTenant();
   const centerSlug = tenant.slug;
+  const authToken = masterData.auth.idToken;
 
   const [videos, setVideos] = useState<EducationalVideo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,7 +51,8 @@ export default function TeacherVideosPage() {
     try {
       setLoading(true);
       setError('');
-      const res = await fetch(`/api/center/${centerSlug}/videos?teacherId=${currentUser.id}`);
+      const headers = await getVideoAuthHeaders(authToken);
+      const res = await fetch(`/api/center/${centerSlug}/videos`, { headers });
       const data = await res.json();
       if (data.success) {
         setVideos(data.videos || []);
@@ -61,7 +64,7 @@ export default function TeacherVideosPage() {
     } finally {
       setLoading(false);
     }
-  }, [centerSlug, currentUser.id]);
+  }, [centerSlug, authToken]);
 
   useEffect(() => {
     fetchVideos();
@@ -74,9 +77,10 @@ export default function TeacherVideosPage() {
       : `/api/center/${centerSlug}/videos`;
     const method = isEdit ? 'PUT' : 'POST';
 
+    const headers = await getVideoAuthHeaders(authToken, true);
     const res = await fetch(url, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         ...input,
         teacherName: currentUser.fullName,
@@ -96,8 +100,10 @@ export default function TeacherVideosPage() {
     }
 
     try {
+      const headers = await getVideoAuthHeaders(authToken);
       const res = await fetch(`/api/center/${centerSlug}/videos/${videoId}`, {
         method: 'DELETE',
+        headers,
       });
       const data = await res.json();
       if (data.success) {

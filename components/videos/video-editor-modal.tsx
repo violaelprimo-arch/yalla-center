@@ -52,6 +52,7 @@ export function VideoEditorModal({
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
+    if (!isOpen) return;
     if (activeVideo) {
       setFormData({
         title: activeVideo.title,
@@ -88,7 +89,8 @@ export function VideoEditorModal({
       setPreviewId(null);
     }
     setError('');
-  }, [initialVideo, isOpen, stages, subjects]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeVideo, isOpen]);
 
   const handleUrlChange = (url: string) => {
     setFormData((prev) => ({ ...prev, sourceUrl: url }));

@@ -24,11 +24,13 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { YouTubePlayer } from '@/components/videos/youtube-player';
 import { CodeRedeemModal } from '@/components/videos/code-redeem-modal';
+import { getVideoAuthHeaders } from '@/lib/videos/client';
 import type { EducationalVideo, VideoStudentEntitlement } from '@/lib/videos/types';
 
 export default function StudentVideosPage({ params }: { params: { centerSlug: string } }) {
-  const { tenant, currentUser } = useTenant();
+  const { tenant, currentUser, masterData } = useTenant();
   const centerSlug = params?.centerSlug || tenant.slug;
+  const authToken = masterData.auth.idToken;
 
   const [videos, setVideos] = useState<EducationalVideo[]>([]);
   const [entitlements, setEntitlements] = useState<Record<string, VideoStudentEntitlement>>({});
@@ -45,7 +47,8 @@ export default function StudentVideosPage({ params }: { params: { centerSlug: st
     try {
       setLoading(true);
       setError('');
-      const res = await fetch(`/api/center/${centerSlug}/videos?isPublished=true`);
+      const headers = await getVideoAuthHeaders(authToken);
+      const res = await fetch(`/api/center/${centerSlug}/videos?isPublished=true`, { headers });
       const data = await res.json();
       if (data.success) {
         setVideos(data.videos || []);
@@ -57,7 +60,7 @@ export default function StudentVideosPage({ params }: { params: { centerSlug: st
     } finally {
       setLoading(false);
     }
-  }, [centerSlug]);
+  }, [centerSlug, authToken]);
 
   useEffect(() => {
     fetchVideosAndEntitlements();

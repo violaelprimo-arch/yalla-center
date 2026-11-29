@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDataProvider } from '@/lib/dal/factory';
 import {
   authorizeVideoUser,
+  resolveRequestAuthorization,
   listVideos,
   createEducationalVideo,
   VideoServiceError,
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       return reply({ error: 'السنتر غير متاح' }, 404);
     }
 
-    const authHeader = req.headers.get('authorization');
+    const authHeader = resolveRequestAuthorization(req);
     const { store, uid, role } = await authorizeVideoUser(authHeader, tenant.id);
 
     const { searchParams } = req.nextUrl;
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       return reply({ error: 'السنتر غير متاح' }, 404);
     }
 
-    const authHeader = req.headers.get('authorization');
+    const authHeader = resolveRequestAuthorization(req);
     const { store, uid, email, role, isStaff } = await authorizeVideoUser(authHeader, tenant.id);
 
     if (role !== 'TEACHER' && role !== 'CENTER_ADMIN' && role !== 'PLATFORM_OWNER' && !isStaff) {

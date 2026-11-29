@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDataProvider } from '@/lib/dal/factory';
 import {
   authorizeVideoUser,
+  resolveRequestAuthorization,
   generateVideoActivationCodes,
   listVideoActivationCodes,
   revokeVideoActivationCode,
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const tenant = await dal.getTenantBySlug(centerSlug);
     if (!tenant?.isActive) return reply({ error: 'السنتر غير متاح' }, 404);
 
-    const authHeader = req.headers.get('authorization');
+    const authHeader = resolveRequestAuthorization(req);
     const { store, role, isStaff } = await authorizeVideoUser(authHeader, tenant.id);
 
     if (role !== 'TEACHER' && role !== 'CENTER_ADMIN' && role !== 'PLATFORM_OWNER' && !isStaff) {
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const tenant = await dal.getTenantBySlug(centerSlug);
     if (!tenant?.isActive) return reply({ error: 'السنتر غير متاح' }, 404);
 
-    const authHeader = req.headers.get('authorization');
+    const authHeader = resolveRequestAuthorization(req);
     const { store, uid, email, role, isStaff } = await authorizeVideoUser(authHeader, tenant.id);
 
     if (role !== 'TEACHER' && role !== 'CENTER_ADMIN' && role !== 'PLATFORM_OWNER' && !isStaff) {
@@ -116,7 +117,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
     const tenant = await dal.getTenantBySlug(centerSlug);
     if (!tenant?.isActive) return reply({ error: 'السنتر غير متاح' }, 404);
 
-    const authHeader = req.headers.get('authorization');
+    const authHeader = resolveRequestAuthorization(req);
     const { store, role, isStaff } = await authorizeVideoUser(authHeader, tenant.id);
 
     if (role !== 'TEACHER' && role !== 'CENTER_ADMIN' && role !== 'PLATFORM_OWNER' && !isStaff) {
