@@ -2,9 +2,10 @@ import {
   getFirebaseApiKey,
   getFirebaseProjectId,
   getServiceAccountAccessToken,
+  verifyFirebaseIdToken,
   type ILessonScoreStore,
-  type StaffMembershipRecord,
 } from './server';
+import { getArabicAuthErrorMessage } from './errors';
 
 export interface SetCenterAdminInput {
   tenantId: string;
@@ -141,23 +142,32 @@ async function provisionOrUpdateAuthAccount(
   // Fallback using public Firebase Auth REST API with API Key
   const apiKey = getFirebaseApiKey();
 
-  // If caller has idToken and wants to update their own password
+  // Only use accounts:update when callerIdToken belongs to this target center admin email
   if (callerIdToken && password) {
-    const updateRes = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:update?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken: callerIdToken, password, returnSecureToken: true }),
+    const verifiedCaller = await verifyFirebaseIdToken(callerIdToken).catch(() => null);
+    if (verifiedCaller?.email?.trim().toLowerCase() === email.trim().toLowerCase()) {
+      const updateRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:update?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: callerIdToken, password, returnSecureToken: true }),
+        }
+      );
+      const updateData = (await updateRes.json().catch(() => null)) as {
+        localId?: string;
+        error?: { message?: string };
+      } | null;
+      if (updateRes.ok) {
+        return updateData?.localId || verifiedCaller.uid || uid;
       }
-    );
-    const updateData = await updateRes.json().catch(() => null);
-    if (updateRes.ok) {
-      return uid;
+      throw new Error(
+        getArabicAuthErrorMessage(updateData?.error?.message, 'تعذّر تحديث كلمة المرور في حساب السحابة')
+      );
     }
   }
 
-  // Create via accounts:signUp
+  // Create or verify account via accounts:signUp when password is provided
   if (password) {
     const signUpRes = await fetch(
       `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${apiKey}`,
@@ -177,7 +187,7 @@ async function provisionOrUpdateAuthAccount(
     }
 
     if (signUpData?.error?.message === 'EMAIL_EXISTS') {
-      // Account exists with this email; try signing in to update password if needed
+      // Account exists with this email; verify whether it already uses this password
       const signInRes = await fetch(
         `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`,
         {
@@ -186,11 +196,22 @@ async function provisionOrUpdateAuthAccount(
           body: JSON.stringify({ email, password, returnSecureToken: true }),
         }
       );
-      const signInData = await signInRes.json().catch(() => null);
+      const signInData = (await signInRes.json().catch(() => null)) as {
+        localId?: string;
+        error?: { message?: string };
+      } | null;
       if (signInRes.ok && signInData?.localId) {
         return signInData.localId;
       }
+
+      throw new Error(
+        'هذا البريد مسجل مسبقاً بكلمة مرور مختلفة، ولا يمكن إعادة ضبط كلمة المرور عن بُعد بدون تفعيل بيانات حساب الخدمة (FIREBASE_ADMIN) على الخادم.'
+      );
     }
+
+    throw new Error(
+      getArabicAuthErrorMessage(signUpData?.error?.message, 'تعذّر إنشاء حساب مدير السنتر في السحابة')
+    );
   }
 
   return uid;
@@ -231,15 +252,26 @@ export async function createOrUpdateCenterAdminCredentials(
     }
   }
 
-  // Deterministic UID for center admin
-  const deterministicUid = `admin_${input.tenantId}`;
+  // Preserve existing Auth UID when renaming username without changing password
+  let fallbackUid = `admin_${input.tenantId}`;
+  if (existingUsernameDoc.exists && existingUsernameDoc.data.uid) {
+    fallbackUid = existingUsernameDoc.data.uid;
+  } else if (input.previousUsername) {
+    const prevDoc = await store.getDocument<{ uid?: string; tenantId?: string }>(
+      `system_usernames/${input.previousUsername.trim().toLowerCase()}`
+    );
+    if (prevDoc.exists && prevDoc.data.tenantId === input.tenantId && prevDoc.data.uid) {
+      fallbackUid = prevDoc.data.uid;
+    }
+  }
+
   const authUid = await provisionOrUpdateAuthAccount(
-    deterministicUid,
+    fallbackUid,
     cleanEmail,
     input.adminPassword,
     callerIdToken
   );
-  const uid = authUid || deterministicUid;
+  const uid = authUid || fallbackUid;
 
   const nowIso = new Date().toISOString();
   const writes: any[] = [];
