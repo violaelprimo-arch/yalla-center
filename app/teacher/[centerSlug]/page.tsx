@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import {
@@ -89,14 +89,19 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
   const [materials, setMaterials] = useState<Material[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
 
+  const latestTokenRef = useRef<string | null>(auth.idToken);
+  latestTokenRef.current = auth.idToken;
+  const authUid = auth.user?.uid || '';
+  const hasAuthToken = Boolean(auth.idToken);
+
   const triggerRefresh = useCallback(() => {
     setRefreshing(true);
     setRefreshTick((t) => t + 1);
   }, []);
 
   useEffect(() => {
-    const token = auth.idToken;
-    if (!token) return;
+    const token = latestTokenRef.current;
+    if (!hasAuthToken || !token) return;
     const [year, monthNumber] = month.split('-').map(Number);
     const request = new AbortController();
     const weekQuery = weekStart ? `&weekStart=${encodeURIComponent(weekStart)}` : '';
@@ -139,7 +144,7 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
       .catch(() => {});
 
     return () => request.abort();
-  }, [auth.idToken, month, weekStart, refreshTick, centerSlug]);
+  }, [authUid, hasAuthToken, month, weekStart, refreshTick, centerSlug]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;

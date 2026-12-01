@@ -371,19 +371,19 @@ describe('Group-Level Teacher Accounting & Multi-Model Invariants', () => {
       tenantId,
       groupId: group.id,
       teacherId,
-      sessionDate: '2026-11-01',
+      sessionDate: `${new Date().getUTCFullYear()}-${String(new Date().getUTCMonth() + 1).padStart(2, '0')}-01`,
       startTime: '10:00',
       endTime: '12:00',
       status: 'completed',
-      createdAt: '2026-11-01T00:00:00Z',
+      createdAt: `${new Date().getUTCFullYear()}-${String(new Date().getUTCMonth() + 1).padStart(2, '0')}-01T00:00:00Z`,
     });
 
     // Gross = 500 EGP, Net = 500 EGP before payout
     let stmt = await dal.calculateMonthlyTeacherPayroll({
       tenantId,
       teacherId,
-      month: 11,
-      year: 2026,
+      month: new Date().getUTCMonth() + 1,
+      year: new Date().getUTCFullYear(),
     });
     expect(stmt.summary.netPayrollInvoiced).toBe(500);
 
@@ -400,8 +400,8 @@ describe('Group-Level Teacher Accounting & Multi-Model Invariants', () => {
     stmt = await dal.calculateMonthlyTeacherPayroll({
       tenantId,
       teacherId,
-      month: 11,
-      year: 2026,
+      month: new Date().getUTCMonth() + 1,
+      year: new Date().getUTCFullYear(),
     });
     expect(stmt.summary.totalAdvances).toBe(200);
     expect(stmt.summary.netPayrollInvoiced).toBe(300);
