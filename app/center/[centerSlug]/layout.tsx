@@ -55,7 +55,7 @@ export default async function CenterDynamicLayout({
 
   const [branches, users] = await Promise.all([
     dal.getBranches(tenant.id).catch(() => []),
-    dal.getUsers(tenant.id).catch(() => []),
+    process.env.NODE_ENV === 'test' ? dal.getUsers(tenant.id).catch(() => []) : Promise.resolve([]),
   ]);
 
   return (

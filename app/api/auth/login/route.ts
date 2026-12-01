@@ -80,6 +80,7 @@ export async function POST(req: NextRequest) {
     let idToken: string;
     let rawClaims: Record<string, unknown> | undefined;
     let mappedTenantSlug: string | null = null;
+    let enteredUsername: string | null = null;
 
     if (googleIdToken && typeof googleIdToken === 'string') {
       // Exchange verified Google Sign-In ID token for server session cookie
@@ -111,6 +112,9 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      if (!trimmedIdentifier.includes('@')) {
+        enteredUsername = trimmedIdentifier.toLowerCase();
+      }
       const resolved = await resolveUsernameCandidateEmails({
         identifier: trimmedIdentifier,
         tenants: allTenants,
@@ -194,8 +198,9 @@ export async function POST(req: NextRequest) {
 
     // Read verified staff membership strictly from Firestore (NEVER auto-provision or trust email prefix!)
     let membership: StaffMembershipRecord | null = null;
+    let store: Awaited<ReturnType<typeof createServerFirestoreStore>> | null = null;
     try {
-      const store = await createServerFirestoreStore({ callerIdToken: idToken, requireServiceAccount: false });
+      store = await createServerFirestoreStore({ callerIdToken: idToken, requireServiceAccount: false });
       const doc = await store.getDocument<StaffMembershipRecord>(`staff_memberships/${uid}`);
       if (doc.exists && doc.data?.isActive) {
         membership = doc.data;
@@ -223,6 +228,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Enforce retired-username invalidation when logging in with a bare username
+    if (enteredUsername && store) {
+      const activeStore = store;
+      const [userDoc, teacherDoc] = await Promise.all([
+        activeStore.getDocument<{ username?: string }>(`users/${uid}`).catch(() => ({ exists: false as const })),
+        membership?.tenantId && membership?.teacherId
+          ? activeStore
+              .getDocument<{ login?: { mode?: string; username?: string } }>(
+                `teacher_profiles/${membership.tenantId}~${membership.teacherId}`
+              )
+              .catch(() => ({ exists: false as const }))
+          : Promise.resolve({ exists: false as const }),
+      ]);
+      const recordedUsername =
+        (teacherDoc.exists && teacherDoc.data?.login?.mode === 'username'
+          ? teacherDoc.data.login.username
+          : undefined) ||
+        (userDoc.exists ? userDoc.data?.username : undefined);
+
+      if (recordedUsername && recordedUsername.trim().toLowerCase() !== enteredUsername) {
+        return reply({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' }, 401);
+      }
+    }
+
     const tenantSlug = activeTenant?.slug || '';
 
     let defaultRedirectUrl = tenantSlug ? `/center/${tenantSlug}` : '/login';
@@ -247,7 +276,7 @@ export async function POST(req: NextRequest) {
     }
 
     const isProd = process.env.NODE_ENV === 'production';
-    const cookieMaxAge = 86400 * 7;
+    const cookieMaxAge = 86400 * 30;
     const secureAttr = isProd ? '; Secure' : '';
 
     // Store ONLY the cryptographically verified Firebase ID token in an HttpOnly cookie.

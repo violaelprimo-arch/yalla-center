@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   CalendarClock,
   LogOut,
@@ -16,6 +17,8 @@ import {
   ExternalLink,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { Button } from '@/components/ui/button';
@@ -28,19 +31,31 @@ import { InteractiveBarChart } from '@/components/ui/interactive-chart';
 import { AcademicAchievementIllustration, EducationalSubjectBadge } from '@/components/motion/educational-graphics';
 import { SkeletonKpiGrid } from '@/components/ui/skeleton';
 import { cairoClock } from '@/lib/attendance/reception';
-import { signInFirebaseGoogle, useFirebaseAuthSession } from '@/lib/firebase/client';
+import { authorizedFetch, signInFirebaseGoogle, useFirebaseAuthSession } from '@/lib/firebase/client';
 import type { TeacherPortalData } from '@/lib/firebase/teacher-service';
 import type { Material, Exam } from '@/lib/dal/types';
-import { getGradeNameArabic } from '@/lib/materials/taxonomy';
 import { teacherApi } from '@/lib/teachers/client';
+import { detectTimetableConflicts, formatArabic12Hour } from '@/lib/timetable/teacher-timetable';
+import { minutesToTime, timeToMinutes } from '@/lib/timetable/conflict-detector';
 import {
   teacherPasswordEmail,
   teacherTabs,
   TEACHER_TABS,
-  TEACHER_PERMISSIONS,
-  type TeacherPermission,
   type TeacherTab,
 } from '@/lib/teachers/profile';
+
+const TeacherStudentsTab = dynamic(
+  () => import('@/components/teachers/teacher-students-tab').then((m) => m.TeacherStudentsTab),
+  { loading: () => <SkeletonKpiGrid count={3} /> }
+);
+const TeacherWeeklyTimetable = dynamic(
+  () => import('@/components/teachers/teacher-weekly-timetable').then((m) => m.TeacherWeeklyTimetable),
+  { loading: () => <SkeletonKpiGrid count={3} /> }
+);
+const TeacherProfileTab = dynamic(
+  () => import('@/components/teachers/teacher-profile-tab').then((m) => m.TeacherProfileTab),
+  { loading: () => <SkeletonKpiGrid count={3} /> }
+);
 
 const control =
   'mt-1 block w-full rounded-xl border border-border bg-background p-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan-500';
@@ -65,30 +80,45 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
   const [signingIn, setSigningIn] = useState(false);
   const [signinError, setSigninError] = useState('');
   const [month, setMonth] = useState(() => cairoClock().slice(0, 7));
+  const [weekStart, setWeekStart] = useState<string>('');
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [selectedTab, setSelectedTab] = useState<TeacherTab>('account');
+  const [extraPrefill, setExtraPrefill] = useState<{ groupId?: string; date?: string; startTime?: string } | null>(null);
   const [state, setState] = useState<{ token: string; month: string; data?: TeacherPortalData; error?: string }>();
   const [materials, setMaterials] = useState<Material[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
+
+  const triggerRefresh = useCallback(() => {
+    setRefreshing(true);
+    setRefreshTick((t) => t + 1);
+  }, []);
 
   useEffect(() => {
     const token = auth.idToken;
     if (!token) return;
     const [year, monthNumber] = month.split('-').map(Number);
     const request = new AbortController();
+    const weekQuery = weekStart ? `&weekStart=${encodeURIComponent(weekStart)}` : '';
     teacherApi<{ portal: TeacherPortalData }>(
       centerSlug,
       token,
-      `?view=portal&year=${year}&month=${monthNumber}`,
+      `?view=portal&year=${year}&month=${monthNumber}${weekQuery}`,
       undefined,
       request.signal
     )
       .then(({ portal }) => setState({ token, month, data: portal }))
       .catch((cause) => {
-        if (!request.signal.aborted) setState({ token, month, error: cause.message });
+        if (!request.signal.aborted) {
+          setState((prev) => ({ token, month, data: prev?.data, error: cause.message }));
+        }
+      })
+      .finally(() => {
+        if (!request.signal.aborted) setRefreshing(false);
       });
 
     // Fetch live center exams & materials for teacher tabs when authenticated
-    fetch(`/api/center/${centerSlug}/exams`, {
+    authorizedFetch(`/api/center/${centerSlug}/exams`, {
       headers: { Authorization: `Bearer ${token}` },
       signal: request.signal,
     })
@@ -98,7 +128,7 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
       })
       .catch(() => {});
 
-    fetch(`/api/center/${centerSlug}/materials`, {
+    authorizedFetch(`/api/center/${centerSlug}/materials`, {
       headers: { Authorization: `Bearer ${token}` },
       signal: request.signal,
     })
@@ -109,9 +139,22 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
       .catch(() => {});
 
     return () => request.abort();
-  }, [auth.idToken, month, centerSlug]);
+  }, [auth.idToken, month, weekStart, refreshTick, centerSlug]);
 
-  const current = state?.token === auth.idToken && state.month === month ? state : undefined;
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel('yc_center_sync');
+    channel.onmessage = () => {
+      triggerRefresh();
+    };
+    return () => channel.close();
+  }, [triggerRefresh]);
+
+  const current = state?.data
+    ? { token: state.token, month: state.month, data: state.data, error: state.token === auth.idToken ? state.error : undefined }
+    : state?.token === auth.idToken && state.month === month
+      ? state
+      : undefined;
   const portal = current?.data;
   const tabs = portal
     ? teacherTabs.filter(
@@ -301,7 +344,7 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
         )}
 
         {/* Loading State */}
-        {(auth.loading || (auth.idToken && !current)) && (
+        {!portal && (auth.loading || (auth.idToken && !current)) && (
           <div className="space-y-4">
             <p role="status" className="text-sm font-bold text-muted-foreground">
               جارٍ تحميل بوابة المعلم…
@@ -329,9 +372,9 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
             {/* Teacher Identity Banner */}
             <div className="card-elevated p-5 sm:p-6 rounded-3xl border border-brand-cyan-500/30 bg-gradient-to-l from-brand-cyan-500/10 via-card to-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4">
-                {portal.teacher.avatarData ? (
+                {(portal.teacher.avatarUrl || portal.teacher.avatarData) ? (
                   <img
-                    src={portal.teacher.avatarData}
+                    src={(portal.teacher.avatarUrl || portal.teacher.avatarData) ?? ''}
                     alt={portal.teacher.fullName}
                     className="size-16 rounded-2xl object-cover border-2 border-brand-cyan-500/40 shadow-md"
                   />
@@ -344,7 +387,7 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
                   <h1 className="text-xl sm:text-2xl font-black text-foreground">{portal.teacher.fullName}</h1>
                   <div className="flex flex-wrap items-center gap-2 mt-1">
                     <Badge variant="cyan" className="text-[11px]">
-                      {portal.groups.length} مجموعة مسندة
+                      {portal.assignedGroups?.length ?? portal.groups.length} مجموعة مسندة
                     </Badge>
                     <Badge variant="outline" className="text-[11px]">
                       {portal.students.length} طالب مقيد
@@ -354,6 +397,17 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
               </div>
 
               <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={triggerRefresh}
+                  disabled={refreshing}
+                  className="gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                  <span>تحديث</span>
+                </Button>
                 <EducationalSubjectBadge subject="math" size="sm" showLabel={false} />
                 <EducationalSubjectBadge subject="physics" size="sm" showLabel={false} />
               </div>
@@ -423,18 +477,22 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
                   />
                 </StaggeredCardGrid>
 
-                {portal.account.groups.length > 0 && (
+                {portal.account.groups.some((g) => Number(g.due) > 0) ? (
                   <InteractiveBarChart
                     title="توزيع مستحقات المجموعات لهذا الشهر"
-                    height={190}
+                    height={210}
                     valueFormatter={(v) => currency.format(v)}
                     data={portal.account.groups.map((g, idx) => ({
                       id: `${g.id}-${idx}`,
-                      label: g.name.slice(0, 15),
+                      label: g.name.slice(0, 18),
                       value: Math.max(0, Number(g.due) || 0),
                     }))}
                   />
-                )}
+                ) : portal.account.groups.length > 0 ? (
+                  <div className="rounded-2xl border border-border bg-muted/20 p-4 text-xs font-medium text-muted-foreground">
+                    توزيع مستحقات المجموعات لهذا الشهر: ستظهر قيم الرسم البياني تلقائيًا بمجرد اعتماد الحضور وإتمام الحصص لهذا الشهر.
+                  </div>
+                ) : null}
 
                 <div className="card-elevated rounded-2xl border border-border p-4 space-y-2">
                   <h3 className="text-sm font-bold text-foreground pb-2 border-b border-border">
@@ -472,76 +530,24 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
               </section>
             )}
 
-            {/* Tab 2: Schedule */}
+            {/* Tab 2: Weekly Timetable */}
             {tab === 'schedule' && (
-              <section className="card-elevated rounded-2xl border border-border p-5 space-y-3">
-                <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                  <CalendarClock className="w-5 h-5 text-brand-cyan-500" />
-                  <span>جدول الحصص القادمة ({portal.schedule.length})</span>
-                </h2>
-                {portal.schedule.length ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {portal.schedule.map((session) => (
-                      <div
-                        key={session.id}
-                        className="p-4 rounded-xl border border-border bg-muted/20 flex items-center justify-between gap-3"
-                      >
-                        <div>
-                          <p className="font-bold text-sm text-foreground">{session.groupName}</p>
-                          {session.classroomName && (
-                            <p className="text-xs text-muted-foreground mt-0.5">القاعة: {session.classroomName}</p>
-                          )}
-                        </div>
-                        <div className="text-left font-mono text-xs">
-                          <span className="font-bold text-foreground block">{session.date}</span>
-                          <span dir="ltr" className="text-brand-cyan-600 dark:text-brand-cyan-400">
-                            {session.start} – {session.end}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground py-4">مفيش حصص قادمة في الجدول.</p>
-                )}
-              </section>
+              <TeacherWeeklyTimetable
+                centerName={centerSlug}
+                portal={portal}
+                onWeekChange={(nextWeek) => setWeekStart(nextWeek)}
+                onRequestExtraSession={(prefill) => {
+                  setExtraPrefill(prefill);
+                  if (tabs.includes('extraSession')) {
+                    setSelectedTab('extraSession');
+                  }
+                }}
+              />
             )}
 
             {/* Tab 3: Students */}
             {tab === 'students' && (
-              <section className="card-elevated rounded-2xl border border-border p-5 space-y-4">
-                <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                  <Users className="w-5 h-5 text-brand-cyan-500" />
-                  <span>طلاب المجموعات المقيدين ({portal.students.length})</span>
-                </h2>
-                {portal.students.length ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {portal.students.map((student) => (
-                      <div
-                        key={student.id}
-                        className="p-3.5 rounded-xl border border-border bg-muted/20 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-sm text-foreground">{student.name}</span>
-                          {student.code && (
-                            <Badge variant="cyan" className="text-[10px] font-mono">
-                              {student.code}
-                            </Badge>
-                          )}
-                        </div>
-                        {(student.phone || student.grade) && (
-                          <p className="text-xs text-muted-foreground flex items-center justify-between gap-2">
-                            <span>{student.grade ? getGradeNameArabic(student.grade) : ''}</span>
-                            {student.phone && <span dir="ltr" className="font-mono">{student.phone}</span>}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground py-4">مفيش طلاب مقيدين في مجموعاتك.</p>
-                )}
-              </section>
+              <TeacherStudentsTab portal={portal} loading={refreshing && !portal} />
             )}
 
             {/* Tab 4: Materials */}
@@ -641,37 +647,27 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
               </section>
             )}
 
-            {/* Tab 6: Profile & Permissions */}
+            {/* Tab 6: Profile, Account Security & Read-Only Permissions */}
             {tab === 'profile' && (
-              <section className="card-elevated rounded-2xl border border-border p-5 space-y-4">
-                <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-brand-cyan-500" />
-                  <span>بيانات الحساب والصلاحيات المعتمدة</span>
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  {(Object.keys(TEACHER_PERMISSIONS) as TeacherPermission[]).map((perm) => {
-                    const granted = portal.teacher.permissions.includes(perm);
-                    return (
-                      <div
-                        key={perm}
-                        className={`p-3 rounded-xl border flex items-center gap-2 ${
-                          granted
-                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 font-bold'
-                            : 'bg-muted/30 border-border text-muted-foreground opacity-65'
-                        }`}
-                      >
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span>{TEACHER_PERMISSIONS[perm]}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
+              <TeacherProfileTab
+                centerSlug={centerSlug}
+                centerName={centerSlug}
+                portal={portal}
+                firebaseUser={auth.user}
+                onRefreshPortal={triggerRefresh}
+              />
             )}
 
             {/* Tab 7: Extra Session Request */}
             {tab === 'extraSession' && auth.idToken && (
-              <ExtraSessionForm centerSlug={centerSlug} token={auth.idToken} groups={portal.groups} />
+              <ExtraSessionForm
+                centerSlug={centerSlug}
+                token={auth.idToken}
+                groups={portal.groups}
+                portal={portal}
+                prefill={extraPrefill}
+                onSubmitted={triggerRefresh}
+              />
             )}
           </>
         )}
@@ -684,14 +680,20 @@ function ExtraSessionForm({
   centerSlug,
   token,
   groups,
+  portal,
+  prefill,
+  onSubmitted,
 }: {
   centerSlug: string;
   token: string;
   groups: TeacherPortalData['groups'];
+  portal: TeacherPortalData;
+  prefill: { groupId?: string; date?: string; startTime?: string } | null;
+  onSubmitted: () => void;
 }) {
-  const [groupId, setGroupId] = useState(groups[0]?.id ?? '');
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
+  const [groupId, setGroupId] = useState(prefill?.groupId || groups[0]?.id || '');
+  const [date, setDate] = useState(prefill?.date || '');
+  const [time, setTime] = useState(prefill?.startTime || '');
   const [note, setNote] = useState('');
   const [id, setId] = useState<string>();
   const [status, setStatus] = useState('');
@@ -699,6 +701,32 @@ function ExtraSessionForm({
   const [busy, setBusy] = useState(false);
   const today = cairoClock().slice(0, 10);
   const lastDate = new Date(Date.parse(today) + 6 * 86400000).toISOString().slice(0, 10);
+
+  useEffect(() => {
+    if (!prefill) return;
+    if (prefill.groupId) setGroupId(prefill.groupId);
+    if (prefill.date) setDate(prefill.date);
+    if (prefill.startTime) setTime(prefill.startTime);
+  }, [prefill]);
+
+  const conflicts = useMemo(() => {
+    if (!date || !time || !portal.timetable) return [];
+    const targetGroup = portal.assignedGroups?.find((g) => g.id === groupId);
+    const endMinutes = Math.min(23 * 60 + 45, timeToMinutes(time) + 120);
+    return detectTimetableConflicts({
+      candidate: {
+        groupId,
+        branchId: targetGroup?.branchId,
+        classroomId: targetGroup?.classroomId,
+        date,
+        startTime: time,
+        endTime: minutesToTime(endMinutes),
+      },
+      ownSessions: portal.timetable.sessions,
+      roomOccupancy: portal.timetable.roomOccupancy,
+      classrooms: portal.timetable.classrooms,
+    });
+  }, [date, time, groupId, portal]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -713,11 +741,12 @@ function ExtraSessionForm({
         action: 'extraSession',
         request: { id: requestId, groupId, date, time, note },
       });
-      setStatus('تم إرسال الطلب لإدارة السنتر');
+      setStatus('تم إرسال الطلب لإدارة السنتر للمراجعة والاعتماد');
       setId(undefined);
       setDate('');
       setTime('');
       setNote('');
+      onSubmitted();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر إرسال الطلب');
     } finally {
@@ -781,8 +810,31 @@ function ExtraSessionForm({
             }}
             required
           />
+          {time && (
+            <span className="text-[11px] font-bold text-brand-cyan-600 mt-1 block">
+              الموعد: {formatArabic12Hour(time)}
+            </span>
+          )}
         </label>
       </div>
+      {conflicts.length > 0 && (
+        <div className="space-y-1.5">
+          {conflicts.map((c, idx) => (
+            <div
+              key={idx}
+              role="alert"
+              className={`rounded-xl border px-3 py-2 text-xs font-bold flex items-center gap-2 ${
+                c.severity === 'error'
+                  ? 'border-rose-500/30 bg-rose-500/10 text-rose-600'
+                  : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{c.messageAr}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <label className="block text-sm">
         ملاحظة اختيارية
         <textarea

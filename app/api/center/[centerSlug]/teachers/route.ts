@@ -33,7 +33,7 @@ async function authorize(req: NextRequest, centerSlug: string) {
   if (!idToken) throw new FirebaseAuthError(401, 'سجّل الدخول بحساب Firebase للمتابعة');
   const token = await verifyFirebaseIdToken(idToken);
   if (token.uid.includes('/')) throw new FirebaseAuthError(401, 'معرّف الحساب غير صالح');
-  const dal = getDataProvider();
+  const dal = getDataProvider(idToken);
   const tenant = await dal.getTenantBySlug(centerSlug);
   if (!tenant?.isActive) throw new TeacherServiceError(404, 'السنتر غير متاح');
   const store = await createServerFirestoreStore({ callerIdToken: idToken, requireServiceAccount: false });
@@ -72,10 +72,20 @@ export async function GET(req: NextRequest, { params }: Params) {
       const [currentYear, currentMonth] = cairoClock().split('-').map(Number);
       const month = Number(req.nextUrl.searchParams.get('month') || currentMonth);
       const year = Number(req.nextUrl.searchParams.get('year') || currentYear);
+      const weekStart = req.nextUrl.searchParams.get('weekStart') || undefined;
       if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 2000 || year > 2100) {
         throw new TeacherServiceError(400, 'اختر شهرًا وسنة صالحين');
       }
-      return reply({ portal: await readTeacherPortal({ ...context, dal: await loadGroupProvider(context.store, context.tenant) }, teacher, month, year) });
+      const portalDal = await loadGroupProvider(context.store, context.tenant, context.dal);
+      return reply({
+        portal: await readTeacherPortal(
+          { ...context, dal: portalDal },
+          teacher,
+          month,
+          year,
+          { teacherUid: token.uid, teacherEmail: token.email, weekStart }
+        ),
+      });
     }
 
     await assertTeacherManager(context.store, token.uid, context.tenant.id, view === 'contracts', token.email, token.rawClaims);
@@ -100,7 +110,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     if (input.action === 'extraSession') {
       const teacher = await getSignedInTeacher(context, token);
-      return reply({ request: await submitTeacherExtraSession({ ...context, dal: await loadGroupProvider(context.store, context.tenant) }, teacher, input.request) });
+      return reply({ request: await submitTeacherExtraSession({ ...context, dal: await loadGroupProvider(context.store, context.tenant, context.dal) }, teacher, input.request) });
     }
     await assertTeacherManager(context.store, token.uid, context.tenant.id, false, token.email, token.rawClaims);
     if (input.action === 'archive') {

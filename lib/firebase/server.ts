@@ -32,6 +32,7 @@ export interface StaffMembershipRecord {
 export interface VerifyTokenOptions {
   projectId?: string;
   nowSec?: number;
+  allowExpiredGraceSeconds?: number;
   fetchImpl?: typeof fetch;
   jwksOverride?: JsonWebKeyWithKid[];
 }
@@ -173,11 +174,13 @@ async function fetchGoogleJwks(
 
 export class FirebaseAuthError extends Error {
   status: 401 | 403 | 503;
+  code: string;
 
-  constructor(status: 401 | 403 | 503, message: string) {
+  constructor(status: 401 | 403 | 503, message: string, code = 'AUTH_ERROR') {
     super(message);
     this.name = 'FirebaseAuthError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -229,14 +232,11 @@ export async function verifyFirebaseIdToken(
   if (typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 128) {
     throw new FirebaseAuthError(401, 'معرّف مستخدم Firebase مفقود');
   }
-  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) {
-    throw new FirebaseAuthError(401, 'انتهت صلاحية جلسة Firebase؛ يرجى تسجيل الدخول مجدداً');
-  }
   if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) {
-    throw new FirebaseAuthError(401, 'توقيت إصدار رمز الجلسة غير صالح');
+    throw new FirebaseAuthError(401, 'توقيت إصدار رمز الجلسة غير صالح', 'INVALID_TOKEN');
   }
   if (typeof payload.auth_time === 'number' && payload.auth_time > nowSec + 300) {
-    throw new FirebaseAuthError(401, 'توقيت مصادقة Firebase غير صالح');
+    throw new FirebaseAuthError(401, 'توقيت مصادقة Firebase غير صالح', 'INVALID_TOKEN');
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -253,7 +253,7 @@ export async function verifyFirebaseIdToken(
   }
 
   if (!jwk) {
-    throw new FirebaseAuthError(401, 'مفتاح التحقق لرمز Firebase غير معروف أو منتهي الصلاحية');
+    throw new FirebaseAuthError(401, 'مفتاح التحقق لرمز Firebase غير معروف أو منتهي الصلاحية', 'INVALID_TOKEN');
   }
 
   const cryptoKey = await crypto.subtle.importKey(
@@ -277,7 +277,15 @@ export async function verifyFirebaseIdToken(
   );
 
   if (!valid) {
-    throw new FirebaseAuthError(401, 'توقيع جلسة Firebase غير صحيح');
+    throw new FirebaseAuthError(401, 'توقيع جلسة Firebase غير صحيح', 'INVALID_TOKEN');
+  }
+
+  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) {
+    const grace = options.allowExpiredGraceSeconds ?? 0;
+    const withinGrace = grace > 0 && typeof payload.exp === 'number' && payload.exp > nowSec - grace;
+    if (!withinGrace) {
+      throw new FirebaseAuthError(401, 'انتهت صلاحية جلسة Firebase؛ يرجى تسجيل الدخول مجدداً', 'TOKEN_EXPIRED');
+    }
   }
 
   return {
@@ -289,12 +297,32 @@ export async function verifyFirebaseIdToken(
   };
 }
 
+async function resolveAdminCredentialEnv(): Promise<{ clientEmail: string; privateKey: string }> {
+  let clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL?.trim() || '';
+  let privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY?.trim() || '';
+  if (!clientEmail || !privateKey) {
+    try {
+      const { getCloudflareContext } = await import('@opennextjs/cloudflare');
+      const ctx = await getCloudflareContext({ async: true });
+      const env = ctx?.env as unknown as Record<string, unknown> | undefined;
+      if (!clientEmail && typeof env?.FIREBASE_ADMIN_CLIENT_EMAIL === 'string') {
+        clientEmail = env.FIREBASE_ADMIN_CLIENT_EMAIL.trim();
+      }
+      if (!privateKey && typeof env?.FIREBASE_ADMIN_PRIVATE_KEY === 'string') {
+        privateKey = env.FIREBASE_ADMIN_PRIVATE_KEY.trim();
+      }
+    } catch {
+      // Ignore outside Cloudflare runtime (tests / local Node)
+    }
+  }
+  return { clientEmail, privateKey };
+}
+
 export async function getServiceAccountAccessToken(
   fetchImpl: typeof fetch = fetch,
   scope = 'https://www.googleapis.com/auth/datastore'
 ): Promise<string | null> {
-  const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL?.trim() || '';
-  const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY?.trim() || '';
+  const { clientEmail, privateKey } = await resolveAdminCredentialEnv();
   if (!clientEmail || !privateKey) {
     return null;
   }

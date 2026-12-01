@@ -69,9 +69,7 @@ function LoginForm() {
         }
         const destination = redirectParam || data.defaultRedirectUrl;
         setSuccessMsg(`مرحبًا بك، ${data.user.displayName}. جارٍ تحويلك إلى بوابتك...`);
-        setTimeout(() => {
-          router.push(destination);
-        }, 500);
+        router.replace(destination);
       } else {
         setErrorMsg(data?.error || 'تعذّر التحقق من الصلاحيات السحابية للحساب.');
         setGoogleBusy(false);
@@ -119,15 +117,15 @@ function LoginForm() {
           if (data.user.email && password) {
             const services = getFirebaseClientServices();
             if (services) {
-              await signInFirebaseStaff(data.user.email, password).catch(() => {});
+              await signInFirebaseStaff(data.user.email, password).catch((clientErr) => {
+                console.warn('Client Firebase persistence sync skipped:', clientErr instanceof Error ? clientErr.message : 'unknown');
+              });
             }
           }
         }
         setSuccessMsg(`مرحبًا بك، ${data.user.displayName}. جارٍ تحويلك إلى بوابتك المعتمدة...`);
         const destination = redirectParam || data.defaultRedirectUrl;
-        setTimeout(() => {
-          router.push(destination);
-        }, 500);
+        router.replace(destination);
       }
     } catch {
       setErrorMsg('تعذّر الاتصال بخدمة تسجيل الدخول. يرجى التحقق من اتصال الإنترنت.');

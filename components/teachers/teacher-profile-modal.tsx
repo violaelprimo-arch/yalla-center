@@ -57,7 +57,7 @@ export function TeacherProfileModal({
   onViewAccounting,
   onClose,
 }: Props) {
-  const avatar = profile?.avatarData || teacher.avatarUrl;
+  const avatar = profile?.avatarUrl || profile?.avatarData || teacher.avatarUrl;
   const teacherGroups = groups.filter((g) => g.teacherId === teacher.id && g.isActive);
 
   // Collect subject IDs

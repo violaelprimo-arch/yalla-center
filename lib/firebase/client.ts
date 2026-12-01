@@ -1,13 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
   getAuth,
   GoogleAuthProvider,
-  signInWithPopup,
+  indexedDBLocalPersistence,
   onIdTokenChanged,
+  setPersistence,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   sendPasswordResetEmail,
   type Auth,
@@ -149,6 +152,88 @@ export function getFirebaseClientServices(): {
   }
 }
 
+const persistenceReadyMap = new WeakMap<Auth, Promise<void>>();
+let lastSyncedCookieToken = '';
+let inFlightCookieSync: Promise<{ ok: boolean }> | null = null;
+let inFlightCookieSyncToken = '';
+
+export function ensureFirebasePersistence(auth: Auth): Promise<void> {
+  const existing = persistenceReadyMap.get(auth);
+  if (existing) return existing;
+  const promise = (async () => {
+    try {
+      await setPersistence(auth, indexedDBLocalPersistence);
+    } catch {
+      try {
+        await setPersistence(auth, browserLocalPersistence);
+      } catch {
+        // Ignore in locked-down/private contexts; Firebase falls back to memory persistence.
+      }
+    }
+  })();
+  persistenceReadyMap.set(auth, promise);
+  return promise;
+}
+
+export function decodeFirebaseJwtExp(idToken: string | null): number | null {
+  if (!idToken) return null;
+  const parts = idToken.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padLen = (4 - (base64.length % 4)) % 4;
+    const padded = `${base64}${'='.repeat(padLen)}`;
+    const jsonText =
+      typeof atob === 'function'
+        ? atob(padded)
+        : Buffer.from(padded, 'base64').toString('utf8');
+    const parsed = JSON.parse(jsonText) as { exp?: unknown };
+    return typeof parsed.exp === 'number' ? parsed.exp : null;
+  } catch {
+    return null;
+  }
+}
+
+function isTokenExpiringSoon(idToken: string | null, bufferSeconds = 180): boolean {
+  if (!idToken) return true;
+  const exp = decodeFirebaseJwtExp(idToken);
+  if (!exp) return false;
+  return exp <= Math.floor(Date.now() / 1000) + bufferSeconds;
+}
+
+export async function syncServerAuthSession(idToken: string): Promise<{ ok: boolean }> {
+  if (typeof window === 'undefined' || !idToken || process.env.NODE_ENV === 'test') {
+    return { ok: true };
+  }
+  if (lastSyncedCookieToken === idToken) {
+    return { ok: true };
+  }
+  if (inFlightCookieSync && inFlightCookieSyncToken === idToken) {
+    return inFlightCookieSync;
+  }
+  inFlightCookieSyncToken = idToken;
+  inFlightCookieSync = fetch('/api/auth/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ idToken }),
+  })
+    .then((res) => {
+      if (res.ok) {
+        lastSyncedCookieToken = idToken;
+      }
+      return { ok: res.ok };
+    })
+    .catch(() => ({ ok: false }))
+    .finally(() => {
+      if (inFlightCookieSyncToken === idToken) {
+        inFlightCookieSync = null;
+        inFlightCookieSyncToken = '';
+      }
+    });
+  return inFlightCookieSync;
+}
+
 export async function signInFirebaseStaff(email: string, password: string): Promise<{
   user: FirebaseUser;
   idToken: string;
@@ -157,20 +242,52 @@ export async function signInFirebaseStaff(email: string, password: string): Prom
   if (!services) {
     throw new Error('إعدادات Firebase Web غير مكتملة في البيئة الحالية');
   }
+  await ensureFirebasePersistence(services.auth);
   const credential = await signInWithEmailAndPassword(services.auth, email.trim(), password);
   const idToken = await credential.user.getIdToken(true);
+  if (typeof window !== 'undefined') {
+    try {
+      sessionStorage.setItem('yc_id_token', idToken);
+    } catch {}
+  }
+  await syncServerAuthSession(idToken);
+  setSharedAuthSnapshot({
+    loading: false,
+    user: credential.user,
+    idToken,
+    error: null,
+  });
+  broadcastAuthEvent({ type: 'TOKEN_UPDATED', idToken });
   return { user: credential.user, idToken };
 }
 
 export async function signInFirebaseGoogle(): Promise<void> {
   const services = getFirebaseClientServices();
   if (!services) throw new Error('إعدادات Firebase Web غير مكتملة');
+  await ensureFirebasePersistence(services.auth);
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
-  await signInWithPopup(services.auth, provider);
+  const credential = await signInWithPopup(services.auth, provider);
+  const idToken = await credential.user.getIdToken(true);
+  if (typeof window !== 'undefined') {
+    try {
+      sessionStorage.setItem('yc_id_token', idToken);
+    } catch {}
+  }
+  await syncServerAuthSession(idToken);
+  setSharedAuthSnapshot({
+    loading: false,
+    user: credential.user,
+    idToken,
+    error: null,
+  });
+  broadcastAuthEvent({ type: 'TOKEN_UPDATED', idToken });
 }
 
 export async function signOutFirebaseStaff(): Promise<void> {
+  lastSyncedCookieToken = '';
+  clearRefreshTimer();
+  broadcastAuthEvent({ type: 'SIGNED_OUT' });
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.removeItem('yc_id_token');
@@ -178,10 +295,11 @@ export async function signOutFirebaseStaff(): Promise<void> {
       document.cookie = 'yc_role=; path=/; max-age=0; SameSite=Lax';
       document.cookie = 'yc_tenant=; path=/; max-age=0; SameSite=Lax';
       document.cookie = 'yc_user_id=; path=/; max-age=0; SameSite=Lax';
-      await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     } catch {}
   }
   const services = getFirebaseClientServices();
+  setSharedAuthSnapshot({ loading: false, user: null, idToken: null, error: null });
   if (!services) return;
   await signOut(services.auth);
 }
@@ -205,13 +323,66 @@ export function getStoredFallbackToken(): string | null {
   return null;
 }
 
-export async function getFreshFirebaseIdToken(): Promise<string | null> {
+export async function getFreshFirebaseIdToken(forceRefresh = false): Promise<string | null> {
   const services = getFirebaseClientServices();
-  const currentUser = services?.auth.currentUser;
-  if (currentUser) {
-    return currentUser.getIdToken();
+  if (services) {
+    await ensureFirebasePersistence(services.auth);
+    if (typeof services.auth.authStateReady === 'function') {
+      await services.auth.authStateReady().catch(() => {});
+    }
+    const currentUser = services.auth.currentUser;
+    if (currentUser) {
+      const shouldForce = forceRefresh || isTokenExpiringSoon(authSnapshot.idToken, 180);
+      const token = await currentUser.getIdToken(shouldForce);
+      if (typeof window !== 'undefined') {
+        try {
+          sessionStorage.setItem('yc_id_token', token);
+        } catch {}
+      }
+      if (token !== authSnapshot.idToken) {
+        setSharedAuthSnapshot({ loading: false, user: currentUser, idToken: token, error: null });
+        void syncServerAuthSession(token);
+      }
+      return token;
+    }
   }
   return getStoredFallbackToken();
+}
+
+export async function authorizedFetch(
+  input: RequestInfo | URL,
+  init: RequestInit = {}
+): Promise<Response> {
+  const buildHeaders = (token: string | null) => {
+    const headers = new Headers(init.headers);
+    if (token && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    return headers;
+  };
+
+  let token = await getFreshFirebaseIdToken(false);
+  let res = await fetch(input, { ...init, headers: buildHeaders(token), credentials: 'same-origin' });
+  if (res.status === 401) {
+    const refreshed = await getFreshFirebaseIdToken(true);
+    if (refreshed && refreshed !== token) {
+      const retryHeaders = new Headers(init.headers);
+      retryHeaders.set('Authorization', `Bearer ${refreshed}`);
+      res = await fetch(input, { ...init, headers: retryHeaders, credentials: 'same-origin' });
+    }
+  }
+  return res;
+}
+
+export function emitCenterDataSync(kind: string): void {
+  if (typeof window === 'undefined' || process.env.NODE_ENV === 'test') return;
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel('yc_center_sync');
+      ch.postMessage({ kind, at: Date.now() });
+      ch.close();
+    }
+  } catch {}
 }
 
 export interface FirebaseAuthSessionState {
@@ -224,84 +395,224 @@ export interface FirebaseAuthSessionState {
   signOut: () => Promise<void>;
 }
 
-export function useFirebaseAuthSession(): FirebaseAuthSessionState {
-  const configured = hasFirebaseWebConfig();
-  const [loading, setLoading] = useState<boolean>(configured);
-  const [user, setUser] = useState<FirebaseUser | null>(null);
-  const [idToken, setIdToken] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+interface InternalAuthSnapshot {
+  configured: boolean;
+  loading: boolean;
+  user: FirebaseUser | null;
+  idToken: string | null;
+  error: string | null;
+}
 
-  useEffect(() => {
-    const services = getFirebaseClientServices();
-    if (!services) {
-      setLoading(false);
-      setUser(null);
-      setIdToken(null);
+const SERVER_SNAPSHOT: InternalAuthSnapshot = {
+  configured: false,
+  loading: false,
+  user: null,
+  idToken: null,
+  error: null,
+};
+
+let authSnapshot: InternalAuthSnapshot = {
+  configured: false,
+  loading: true,
+  user: null,
+  idToken: null,
+  error: null,
+};
+
+const authListeners = new Set<() => void>();
+let coordinatorInitialized = false;
+let proactiveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let authChannel: BroadcastChannel | null = null;
+
+function clearRefreshTimer() {
+  if (proactiveRefreshTimer) {
+    clearTimeout(proactiveRefreshTimer);
+    proactiveRefreshTimer = null;
+  }
+}
+
+function broadcastAuthEvent(event: { type: 'TOKEN_UPDATED'; idToken: string } | { type: 'SIGNED_OUT' }) {
+  if (typeof window === 'undefined' || process.env.NODE_ENV === 'test') return;
+  try {
+    authChannel?.postMessage(event);
+  } catch {}
+}
+
+function scheduleProactiveRefresh(idToken: string | null) {
+  clearRefreshTimer();
+  if (typeof window === 'undefined' || process.env.NODE_ENV === 'test' || !idToken) return;
+  const exp = decodeFirebaseJwtExp(idToken);
+  if (!exp) return;
+  const refreshLeadMs = Math.max(30_000, (exp - Math.floor(Date.now() / 1000) - 300) * 1000);
+  proactiveRefreshTimer = setTimeout(() => {
+    void getFreshFirebaseIdToken(true).catch(() => {});
+  }, Math.min(refreshLeadMs, 50 * 60 * 1000));
+}
+
+function setSharedAuthSnapshot(partial: Partial<InternalAuthSnapshot>) {
+  authSnapshot = {
+    ...authSnapshot,
+    ...partial,
+  };
+  scheduleProactiveRefresh(authSnapshot.idToken);
+  for (const listener of authListeners) {
+    listener();
+  }
+}
+
+function initAuthCoordinator() {
+  if (coordinatorInitialized || typeof window === 'undefined') return;
+  coordinatorInitialized = true;
+
+  const configured = hasFirebaseWebConfig();
+  const services = getFirebaseClientServices();
+  if (!services) {
+    authSnapshot = { configured, loading: false, user: null, idToken: null, error: null };
+    return;
+  }
+
+  const fallbackToken = getStoredFallbackToken();
+  authSnapshot = {
+    configured: true,
+    loading: true,
+    user: services.auth.currentUser,
+    idToken: fallbackToken,
+    error: null,
+  };
+
+  if (typeof BroadcastChannel !== 'undefined' && process.env.NODE_ENV !== 'test') {
+    try {
+      authChannel = new BroadcastChannel('yc_auth_sync');
+      authChannel.onmessage = (msg) => {
+        const data = msg.data as { type?: string; idToken?: string } | undefined;
+        if (!data) return;
+        if (data.type === 'SIGNED_OUT') {
+          lastSyncedCookieToken = '';
+          try {
+            sessionStorage.removeItem('yc_id_token');
+          } catch {}
+          setSharedAuthSnapshot({ loading: false, user: null, idToken: null, error: null });
+        } else if (data.type === 'TOKEN_UPDATED' && data.idToken) {
+          try {
+            sessionStorage.setItem('yc_id_token', data.idToken);
+          } catch {}
+          setSharedAuthSnapshot({ loading: false, idToken: data.idToken, error: null });
+        }
+      };
+    } catch {}
+  }
+
+  void ensureFirebasePersistence(services.auth).then(() => {
+    if (typeof services.auth.authStateReady === 'function') {
+      return services.auth.authStateReady().catch(() => {});
+    }
+  });
+
+  onIdTokenChanged(services.auth, async (nextUser) => {
+    if (!nextUser) {
+      const stored = getStoredFallbackToken();
+      const validStored = stored && !isTokenExpiringSoon(stored, 0) ? stored : null;
+      setSharedAuthSnapshot({
+        configured: true,
+        loading: false,
+        user: null,
+        idToken: validStored,
+        error: null,
+      });
       return;
     }
-
-    const fallbackToken = getStoredFallbackToken();
-    if (fallbackToken) {
-      setIdToken((prev) => prev || fallbackToken);
-    }
-
-    const unsubscribe = onIdTokenChanged(services.auth, async (nextUser) => {
-      if (!nextUser) {
-        const stored = getStoredFallbackToken();
-        setUser(null);
-        setIdToken(stored);
-        setLoading(false);
-        return;
-      }
-      try {
-        const token = await nextUser.getIdToken();
-        if (typeof window !== 'undefined') {
+    try {
+      const token = await nextUser.getIdToken(isTokenExpiringSoon(null));
+      if (typeof window !== 'undefined') {
+        try {
           sessionStorage.setItem('yc_id_token', token);
-        }
-        setUser(nextUser);
-        setIdToken(token);
-        setError(null);
-      } catch {
-        setError('تعذّر التحقق من جلسة Firebase الحالية');
-      } finally {
-        setLoading(false);
+        } catch {}
+      }
+      setSharedAuthSnapshot({
+        configured: true,
+        loading: false,
+        user: nextUser,
+        idToken: token,
+        error: null,
+      });
+      void syncServerAuthSession(token);
+      broadcastAuthEvent({ type: 'TOKEN_UPDATED', idToken: token });
+    } catch {
+      setSharedAuthSnapshot({
+        configured: true,
+        loading: false,
+        error: 'تعذّر التحقق من جلسة Firebase الحالية',
+      });
+    }
+  });
+
+  if (process.env.NODE_ENV !== 'test') {
+    const refreshIfNeeded = () => {
+      if (services.auth.currentUser && isTokenExpiringSoon(authSnapshot.idToken, 300)) {
+        void getFreshFirebaseIdToken(true).catch(() => {});
+      } else if (authSnapshot.idToken && lastSyncedCookieToken !== authSnapshot.idToken) {
+        void syncServerAuthSession(authSnapshot.idToken);
+      }
+    };
+    window.addEventListener('focus', refreshIfNeeded);
+    window.addEventListener('online', refreshIfNeeded);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        refreshIfNeeded();
       }
     });
+  }
+}
 
-    return () => unsubscribe();
-  }, []);
+function subscribeAuthStore(listener: () => void): () => void {
+  initAuthCoordinator();
+  authListeners.add(listener);
+  return () => {
+    authListeners.delete(listener);
+  };
+}
+
+function getClientAuthSnapshot(): InternalAuthSnapshot {
+  if (typeof window === 'undefined') return SERVER_SNAPSHOT;
+  initAuthCoordinator();
+  return authSnapshot;
+}
+
+function getServerAuthSnapshot(): InternalAuthSnapshot {
+  return SERVER_SNAPSHOT;
+}
+
+export function useFirebaseAuthSession(): FirebaseAuthSessionState {
+  const snapshot = useSyncExternalStore(
+    subscribeAuthStore,
+    getClientAuthSnapshot,
+    getServerAuthSnapshot
+  );
 
   const signIn = useCallback(async (email: string, password: string) => {
-    setError(null);
-    setLoading(true);
+    setSharedAuthSnapshot({ error: null, loading: true });
     try {
-      const result = await signInFirebaseStaff(email, password);
-      setUser(result.user);
-      setIdToken(result.idToken);
+      await signInFirebaseStaff(email, password);
     } catch (err: unknown) {
       const msg =
         err instanceof Error && err.message
           ? err.message
           : 'فشل تسجيل الدخول بحساب Firebase';
-      setError(msg);
+      setSharedAuthSnapshot({ error: msg, loading: false });
       throw err;
-    } finally {
-      setLoading(false);
     }
   }, []);
 
   const signOutUser = useCallback(async () => {
     await signOutFirebaseStaff();
-    setUser(null);
-    setIdToken(null);
   }, []);
 
   return {
-    configured,
-    loading,
-    user,
-    idToken,
-    error,
+    configured: snapshot.configured,
+    loading: snapshot.loading,
+    user: snapshot.user,
+    idToken: snapshot.idToken,
+    error: snapshot.error,
     signIn,
     signOut: signOutUser,
   };

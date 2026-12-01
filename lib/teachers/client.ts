@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { getFreshFirebaseIdToken, hasFirebaseWebConfig } from '@/lib/firebase/client';
+import { authorizedFetch, getFreshFirebaseIdToken, hasFirebaseWebConfig } from '@/lib/firebase/client';
 import type { TeacherProfile } from './profile';
 
 export function demoTeacherKey(tenantId: string) {
@@ -35,7 +35,7 @@ export function writeDemoTeacherProfile(profile: TeacherProfile) {
 }
 
 export async function teacherApi<T>(centerSlug: string, idToken: string, query = '', body?: object, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`/api/center/${encodeURIComponent(centerSlug)}/teachers${query}`, {
+  const response = await authorizedFetch(`/api/center/${encodeURIComponent(centerSlug)}/teachers${query}`, {
     cache: 'no-store',
     signal,
     method: body ? 'POST' : 'GET',
@@ -45,8 +45,8 @@ export async function teacherApi<T>(centerSlug: string, idToken: string, query =
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  const result = await response.json() as T & { message?: string };
-  if (!response.ok) throw new Error(result.message || 'تعذّر إكمال العملية');
+  const result = await response.json() as T & { message?: string; error?: string };
+  if (!response.ok) throw new Error(result.message || result.error || 'تعذّر إكمال العملية');
   return result;
 }
 

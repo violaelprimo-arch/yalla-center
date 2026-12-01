@@ -724,7 +724,7 @@ function TeachersDirectory() {
                       ...tGroups.map((g) => g.stageId).filter(Boolean),
                     ]);
                     const tStages = stages.filter((st) => stageLevels.has(st.id));
-                    const avatar = profile?.avatarData || teacher.avatarUrl;
+                    const avatar = profile?.avatarUrl || profile?.avatarData || teacher.avatarUrl;
                     return (
                       <div
                         key={teacher.id}
@@ -890,7 +890,7 @@ function TeachersDirectory() {
                     </tr>
                   ) : (
                     visibleTeachers.map(({ teacher, profile }) => {
-                      const avatarUrl = profile?.avatarData || teacher.avatarUrl;
+                      const avatarUrl = profile?.avatarUrl || profile?.avatarData || teacher.avatarUrl;
                       const teacherGroups = centerGroups.filter(
                         (group) => group.teacherId === teacher.id && group.isActive
                       );
