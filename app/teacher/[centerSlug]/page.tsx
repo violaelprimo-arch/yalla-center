@@ -85,14 +85,13 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
   const [refreshing, setRefreshing] = useState(false);
   const [selectedTab, setSelectedTab] = useState<TeacherTab>('account');
   const [extraPrefill, setExtraPrefill] = useState<{ groupId?: string; date?: string; startTime?: string } | null>(null);
-  const [state, setState] = useState<{ token: string; month: string; data?: TeacherPortalData; error?: string }>();
+  const [state, setState] = useState<{ sessionKey: string; month: string; data?: TeacherPortalData; error?: string }>();
   const [materials, setMaterials] = useState<Material[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
 
-  const latestTokenRef = useRef<string | null>(auth.idToken);
+  const latestTokenRef = useRef(auth.idToken);
   latestTokenRef.current = auth.idToken;
-  const authUid = auth.user?.uid || '';
-  const hasAuthToken = Boolean(auth.idToken);
+  const sessionKey = auth.idToken ? centerSlug + ':' + (auth.user?.uid || auth.idToken) : '';
 
   const triggerRefresh = useCallback(() => {
     setRefreshing(true);
@@ -101,10 +100,20 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
 
   useEffect(() => {
     const token = latestTokenRef.current;
-    if (!hasAuthToken || !token) return;
+    setMaterials([]);
+    setExams([]);
+    if (!token) {
+      setState(undefined);
+      return;
+    }
     const [year, monthNumber] = month.split('-').map(Number);
     const request = new AbortController();
     const weekQuery = weekStart ? `&weekStart=${encodeURIComponent(weekStart)}` : '';
+    const timeout = setTimeout(() => {
+      request.abort();
+      setRefreshing(false);
+      setState({ sessionKey, month, error: 'انتهت مهلة تحميل بوابة المعلم. تحقق من اتصالك وأعد المحاولة.' });
+    }, 20000);
     teacherApi<{ portal: TeacherPortalData }>(
       centerSlug,
       token,
@@ -112,13 +121,17 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
       undefined,
       request.signal
     )
-      .then(({ portal }) => setState({ token, month, data: portal }))
+      .then(({ portal }) => {
+        if (!portal) throw new Error('لم يتم العثور على بيانات معلم لهذا الحساب.');
+        if (!request.signal.aborted) setState({ sessionKey, month, data: portal });
+      })
       .catch((cause) => {
         if (!request.signal.aborted) {
-          setState((prev) => ({ token, month, data: prev?.data, error: cause.message }));
+          setState({ sessionKey, month, error: cause.message || 'تعذّر تحميل بيانات المعلم.' });
         }
       })
       .finally(() => {
+        clearTimeout(timeout);
         if (!request.signal.aborted) setRefreshing(false);
       });
 
@@ -129,7 +142,7 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((resData) => {
-        if (resData?.exams) setExams(resData.exams);
+        if (!request.signal.aborted && resData?.exams) setExams(resData.exams);
       })
       .catch(() => {});
 
@@ -139,12 +152,12 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((resData) => {
-        if (resData?.materials) setMaterials(resData.materials);
+        if (!request.signal.aborted && resData?.materials) setMaterials(resData.materials);
       })
       .catch(() => {});
 
-    return () => request.abort();
-  }, [authUid, hasAuthToken, month, weekStart, refreshTick, centerSlug]);
+    return () => { clearTimeout(timeout); request.abort(); };
+  }, [sessionKey, month, weekStart, refreshTick, centerSlug]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
@@ -155,11 +168,7 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
     return () => channel.close();
   }, [triggerRefresh]);
 
-  const current = state?.data
-    ? { token: state.token, month: state.month, data: state.data, error: state.token === auth.idToken ? state.error : undefined }
-    : state?.token === auth.idToken && state.month === month
-      ? state
-      : undefined;
+  const current = state && state.sessionKey === sessionKey && state.month === month ? state : undefined;
   const portal = current?.data;
   const tabs = portal
     ? teacherTabs.filter(
@@ -365,6 +374,9 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
             className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-600 dark:text-red-400 space-y-1 max-w-4xl mx-auto"
           >
             <p className="font-bold">{current.error}</p>
+            <button type="button" disabled={refreshing} onClick={triggerRefresh} className="underline">
+              {refreshing ? 'جارٍ التحميل…' : 'إعادة المحاولة'}
+            </button>
             <p className="text-xs opacity-90">
               إذا كنت مسجلاً بحساب مالك المنصة أو حساب آخر، يمكنك تسجيل الدخول بحساب المعلم من النموذج أعلاه مباشرة.
             </p>

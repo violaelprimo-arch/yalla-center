@@ -333,7 +333,7 @@ export async function getFreshFirebaseIdToken(forceRefresh = false): Promise<str
     }
     const currentUser = services.auth.currentUser;
     if (currentUser) {
-      const shouldForce = forceRefresh || isTokenExpiringSoon(authSnapshot.idToken, 180);
+      const shouldForce = forceRefresh || (!!authSnapshot.idToken && isTokenExpiringSoon(authSnapshot.idToken, 180));
       const token = await currentUser.getIdToken(shouldForce);
       if (typeof window !== 'undefined') {
         try {
@@ -421,7 +421,7 @@ interface InternalAuthSnapshot {
 
 const SERVER_SNAPSHOT: InternalAuthSnapshot = {
   configured: false,
-  loading: false,
+  loading: true,
   user: null,
   idToken: null,
   error: null,
@@ -538,7 +538,7 @@ function initAuthCoordinator() {
       return;
     }
     try {
-      const token = await nextUser.getIdToken(isTokenExpiringSoon(null));
+      const token = await nextUser.getIdToken();
       if (typeof window !== 'undefined') {
         try {
           sessionStorage.setItem('yc_id_token', token);

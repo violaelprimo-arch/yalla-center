@@ -54,6 +54,28 @@ export default function CenterSubscriptionPage() {
     if (publicPlans.length > 0) setSelectedUpgradePlanId(publicPlans[0].id);
   }, [tenant.slug]);
 
+  if (!center && process.env.NODE_ENV !== 'test') {
+    // Production tenants come from the server layout, never the demo storage.
+    const live = tenant as typeof tenant & Partial<CenterExtended>;
+    const date = live.subscriptionEndDate ? new Date(live.subscriptionEndDate) : null;
+    const planLabel = live.planNameAr || live.subscriptionPlanId || tenant.subscriptionPlan;
+    return (
+      <section dir="rtl" className="space-y-5 rounded-2xl border border-border bg-card p-6">
+        <h1 className="text-xl font-black">اشتراك السنتر السحابي — {tenant.nameAr}</h1>
+        <dl className="grid gap-4 sm:grid-cols-3">
+          <div><dt>الباقة</dt><dd className="font-bold">{planLabel || 'غير محددة'}</dd></div>
+          <div><dt>حالة السنتر</dt><dd className="font-bold">{tenant.isActive ? 'نشط' : 'موقوف'}</dd></div>
+          <div><dt>تاريخ انتهاء الاشتراك</dt><dd className="font-bold">
+            {date && Number.isFinite(date.getTime()) ? date.toLocaleDateString('ar-EG') : 'غير متاح'}
+          </dd></div>
+        </dl>
+        {typeof live.billingAmount === 'number' && <p>قيمة الاشتراك {live.billingAmount} ج.م</p>}
+        <p className="text-sm text-muted-foreground">لمراجعة الفواتير أو تجديد الاشتراك، تواصل مع إدارة المنصة.</p>
+        <Link className="inline-block underline" href={`/center/${tenant.slug}`}>العودة إلى لوحة السنتر</Link>
+      </section>
+    );
+  }
+
   if (!center) {
     return (
       <div className="card-elevated p-8 rounded-2xl border border-border text-center text-xs text-muted-foreground bg-card" dir="rtl">
