@@ -99,6 +99,8 @@ export async function GET(req: NextRequest) {
       user: {
         uid,
         email,
+        phone: role === 'PARENT' ? (membership as (StaffMembershipRecord & { phone?: string }) | null)?.phone ||
+          (typeof rawClaims?.phone_number === 'string' ? rawClaims.phone_number : undefined) : undefined,
         displayName: name || membership?.displayName || email.split('@')[0] || 'مستخدم يلا سنتر',
         role,
       },

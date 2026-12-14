@@ -104,6 +104,12 @@ export default function ParentPortalPage() {
 
   useEffect(() => {
     if (!activeChild) return;
+    setLoading(true);
+    setNotifications([]);
+    setSubmissions([]);
+    setInvoices([]);
+    setAttendance([]);
+    setEnrollments([]);
     let active = true;
     Promise.all([
       dal.getStudentEnrollmentDetails(tenant.id, activeChild.id).catch(() => []),
@@ -116,7 +122,10 @@ export default function ParentPortalPage() {
         setEnrollments(enr);
         setAttendance(att);
         setInvoices(inv);
-        setNotifications(notifs);
+        setNotifications(notifs.filter(item => item.tenantId === tenant.id && (
+          item.recipientUserId === activeChild.id || item.recipientUserId === currentUser.id ||
+          (!!activeChild.guardianPhone && item.recipientPhone === activeChild.guardianPhone)
+        )));
 
         const groupIds = [...new Set(enr.map((e) => e.groupId))];
         if (groupIds.length > 0) {
@@ -127,7 +136,7 @@ export default function ParentPortalPage() {
         } else {
           setSubmissions([]);
         }
-        setLoading(false);
+        if (active) setLoading(false);
       })
       .catch(() => {
         if (active) setLoading(false);
@@ -136,7 +145,7 @@ export default function ParentPortalPage() {
     return () => {
       active = false;
     };
-  }, [dal, tenant.id, activeChild]);
+  }, [dal, tenant.id, activeChild, currentUser.id]);
 
   if (loading) {
     return (

@@ -60,7 +60,7 @@ function isRoleAllowedForPath(pathname: string, role: string): boolean {
 
   if (pathname.startsWith('/center/')) {
     const section = pathname.split('/')[3];
-    if (role === 'STUDENT') return section === 'student-portal' || section === 'exams';
+    if (role === 'STUDENT') return section === 'student-portal' || /^\/center\/[^/]+\/exams\/[^/]+\/run\/?$/.test(pathname);
     if (role === 'PARENT') return section === 'parent-portal';
     if (section === 'videos') return role === 'TEACHER' || role === 'CENTER_ADMIN';
   }
@@ -147,24 +147,6 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(redirectUrl);
     }
 
-    if (!isRoleAllowedForPath(pathname, userRole)) {
-      if (pathname.startsWith('/api/')) {
-        return new NextResponse(
-          JSON.stringify({
-            error: 'FORBIDDEN',
-            status: 403,
-            message: 'غير مصرح لك بالوصول إلى هذا المورد',
-          }),
-          { status: 403, headers: { 'content-type': 'application/json' } }
-        );
-      }
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = userRole === 'PARENT' ? `/center/${userTenantSlug}/parent-portal` : userRole === 'STUDENT'
-        ? `/center/${userTenantSlug || 'al-maher'}/student-portal`
-        : `/center/${userTenantSlug || 'al-maher'}`;
-      return NextResponse.redirect(redirectUrl);
-    }
-
     if (pathname.startsWith('/center/')) {
       const segments = pathname.split('/').filter(Boolean);
       const requestedCenterSlug = segments[1];
@@ -185,6 +167,24 @@ export async function middleware(request: NextRequest) {
           { status: 403, headers: { 'content-type': 'application/json' } }
         );
       }
+    }
+
+    if (!isRoleAllowedForPath(pathname, userRole)) {
+      if (pathname.startsWith('/api/')) {
+        return new NextResponse(
+          JSON.stringify({
+            error: 'FORBIDDEN',
+            status: 403,
+            message: 'غير مصرح لك بالوصول إلى هذا المورد',
+          }),
+          { status: 403, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = userRole === 'PARENT' ? `/center/${userTenantSlug}/parent-portal` : userRole === 'STUDENT'
+        ? `/center/${userTenantSlug || 'al-maher'}/student-portal`
+        : `/center/${userTenantSlug || 'al-maher'}`;
+      return NextResponse.redirect(redirectUrl);
     }
 
     requestHeaders.set('x-user-id', userId);
@@ -302,6 +302,23 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(redirectUrl);
     }
 
+    let requestedTenantValid = true;
+    if ((isCenterRoute || isTeacherRoute) && !isPublicPortal && !isOwner && requestedCenterSlug) {
+      const dal = getDataProvider(rawToken);
+      const requestedTenant = await dal.getTenantBySlug(requestedCenterSlug).catch(() => null);
+      if (!requestedTenant || membership?.tenantId !== requestedTenant.id) {
+        requestedTenantValid = false;
+        return new NextResponse(
+          JSON.stringify({
+            error: 'FORBIDDEN',
+            status: 403,
+            message: 'Cross-tenant access rejected: غير مصرح لك بالدخول إلى بيانات هذا السنتر',
+          }),
+          { status: 403, headers: { 'content-type': 'application/json' } }
+        );
+      }
+    }
+
     if (!isRoleAllowedForPath(pathname, verifiedRole)) {
       if (pathname.startsWith('/api/')) {
         return new NextResponse(
@@ -323,23 +340,6 @@ export async function middleware(request: NextRequest) {
         ? `/teacher/${slug}`
         : `/center/${slug}`;
       return NextResponse.redirect(redirectUrl);
-    }
-
-    let requestedTenantValid = true;
-    if ((isCenterRoute || isTeacherRoute) && !isPublicPortal && !isOwner && requestedCenterSlug) {
-      const dal = getDataProvider(rawToken);
-      const requestedTenant = await dal.getTenantBySlug(requestedCenterSlug).catch(() => null);
-      if (!requestedTenant || membership?.tenantId !== requestedTenant.id) {
-        requestedTenantValid = false;
-        return new NextResponse(
-          JSON.stringify({
-            error: 'FORBIDDEN',
-            status: 403,
-            message: 'Cross-tenant access rejected: غير مصرح لك بالدخول إلى بيانات هذا السنتر',
-          }),
-          { status: 403, headers: { 'content-type': 'application/json' } }
-        );
-      }
     }
 
     const tokenExpSec =

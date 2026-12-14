@@ -99,7 +99,8 @@ export function TenantProvider({
           id: data.user.uid,
           role: verifiedRole,
           fullName: data.user.displayName || prev.fullName,
-          email: data.user.email || prev.email,
+          email: data.user.email,
+          phone: data.user.phone,
         }));
       })
       .catch(() => {});
