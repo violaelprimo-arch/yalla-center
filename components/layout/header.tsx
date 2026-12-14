@@ -100,7 +100,9 @@ export function Header({ onMenuToggle, menuOpen }: { onMenuToggle?: () => void; 
       {/* Left Section: Role Status, Cloud Badge & Actions */}
       <div className="flex items-center gap-2 sm:gap-3">
         {/* Subtle Cloud Sync Status Indicator */}
-        {auth.user ? (
+        {auth.loading ? (
+          <span role="status" className="hidden sm:inline text-xs text-muted-foreground">جارٍ التحقق من الجلسة…</span>
+        ) : auth.user ? (
           <div
             className="flex items-center gap-1.5 py-1 px-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-bold"
             title={`متصل بحساب: ${auth.user.email || 'Firebase'}`}
@@ -110,7 +112,7 @@ export function Header({ onMenuToggle, menuOpen }: { onMenuToggle?: () => void; 
           </div>
         ) : (
           <Link
-            href="/login"
+            href="/login" prefetch={false}
             className="flex items-center gap-1.5 py-1 px-2.5 rounded-xl border border-slate-500/20 bg-slate-500/10 text-slate-600 dark:text-slate-300 hover:bg-slate-500/20 transition-colors text-xs font-semibold"
             title="تسجيل الدخول السحابي"
           >
