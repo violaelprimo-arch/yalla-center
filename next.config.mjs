@@ -30,6 +30,9 @@ const buildTimestamp = process.env.NEXT_PUBLIC_BUILD_TIMESTAMP || new Date().toI
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  async redirects() {
+    return [{ source: '/favicon.ico', destination: '/brand/yalla-center-icon.png', permanent: false }];
+  },
   env: {
     NEXT_PUBLIC_GIT_SHA: gitSha,
     NEXT_PUBLIC_GIT_BRANCH: gitBranch,
