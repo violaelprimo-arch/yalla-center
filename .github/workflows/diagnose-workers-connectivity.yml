@@ -1,0 +1,41 @@
+name: Diagnose Yalla Center workers.dev connectivity
+on:
+  push:
+    branches:
+      - fix/diagnose-workers-connectivity-20261214
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  connectivity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Check DNS, HTTPS, and application version (read-only)
+        shell: bash
+        run: |
+          set +e
+          HOST=yalla-center.fathyelprimo.workers.dev
+          echo "== UTC time =="; date -u
+          echo "== System resolver =="
+          getent ahostsv4 "$HOST" || true
+          echo "== Public DNS =="
+          dig +time=4 +tries=1 @1.1.1.1 "$HOST" A || true
+          dig +time=4 +tries=1 @8.8.8.8 "$HOST" A || true
+          echo "== HTTPS diagnostic with HTTP/1.1 =="
+          for path in / /api/version /center/elmaher /login; do
+            printf 'Path: %s\n' "$path"
+            curl --http1.1 -sS -L -o /dev/null \
+              --connect-timeout 8 --max-time 18 \
+              -w 'status=%{http_code} ip=%{remote_ip} tls=%{ssl_verify_result} redirect=%{url_effective} time=%{time_total}\n' \
+              "https://$HOST$path" || true
+          done
+          echo "== HTTPS headers of /api/version =="
+          curl --http1.1 -sS -D - --connect-timeout 8 --max-time 18 \
+            "https://$HOST/api/version" | head -c 3000 || true
+          echo
+          echo "== HTTPS diagnostic with HTTP/2 =="
+          curl --http2 -sS -L -o /dev/null \
+            --connect-timeout 8 --max-time 18 \
+            -w 'status=%{http_code} ip=%{remote_ip} tls=%{ssl_verify_result} time=%{time_total}\n' \
+            "https://$HOST/" || true
