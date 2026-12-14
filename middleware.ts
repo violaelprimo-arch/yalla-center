@@ -93,6 +93,11 @@ function isRoleAllowedForPath(pathname: string, role: string): boolean {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Without a tenant slug, let login resolve the user's destination.
+  if (pathname === '/center' || pathname === '/center/') {
+    return NextResponse.redirect(new URL('/login', request.url));
+  }
+
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/brand') ||
