@@ -1,3 +1,5 @@
+import { studentAudience } from '@/lib/videos/student-audience';
+import type { VideoStudentEntitlement } from '@/lib/videos/types';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDataProvider } from '@/lib/dal/factory';
 import {
@@ -33,14 +35,14 @@ export async function GET(req: NextRequest, { params }: Params) {
     }
 
     const authHeader = resolveRequestAuthorization(req);
-    const { store, uid, role } = await authorizeVideoUser(authHeader, tenant.id);
+    const { store, uid, email, role } = await authorizeVideoUser(authHeader, tenant.id);
 
     const { searchParams } = req.nextUrl;
     const stage = searchParams.get('stage') || undefined;
     const grade = searchParams.get('grade') || undefined;
     const subjectId = searchParams.get('subjectId') || undefined;
     const groupId = searchParams.get('groupId') || undefined;
-    const teacherId = searchParams.get('teacherId') || (role === 'TEACHER' ? uid : undefined);
+    const teacherId = role === 'TEACHER' ? uid : searchParams.get('teacherId') || undefined;
 
     const videos = await listVideos(store, tenant.id, {
       teacherId,
@@ -51,6 +53,24 @@ export async function GET(req: NextRequest, { params }: Params) {
       publishedOnly: role === 'STUDENT' || role === 'PARENT',
     });
 
+    if (role === 'STUDENT') {
+      const allowed = await studentAudience(authHeader, tenant.id, uid, email);
+      const items = videos.filter(allowed);
+      const rows = await store.queryCollection<VideoStudentEntitlement>('center_video_entitlements', [
+        { fieldPath: 'tenantId', op: 'EQUAL', value: tenant.id },
+        { fieldPath: 'studentId', op: 'EQUAL', value: uid },
+      ]);
+      const entitlements = Object.fromEntries(rows.map(r => r.data).filter(e =>
+        e.studentId === uid && e.tenantId === tenant.id && e.isActive &&
+        (!e.expiresAt || Date.parse(e.expiresAt) > Date.now())).map(e => [e.videoId, e]));
+      return reply({ success: true, entitlements, videos: items.map(v => {
+        const grant = entitlements[v.id];
+        const unlocked = v.isFreePreview || v.accessPolicy === 'open_for_group' || grant;
+        return unlocked && (!grant || grant.consumedSessions < grant.maxSessions)
+          ? v : { ...v, sourceUrl: '', youtubeVideoId: '', thumbnailUrl: undefined };
+      }) });
+    }
+    if (!['TEACHER','CENTER_ADMIN','PLATFORM_OWNER'].includes(role)) return reply({ error: 'غير مصرح' }, 403);
     return reply({ success: true, videos });
   } catch (cause) {
     return failure(cause);

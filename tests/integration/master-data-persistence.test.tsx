@@ -56,12 +56,16 @@ it('reports storage failure and does not overwrite a previous catalog', async ()
   await saveDemoMasterData(tenantId, { action: 'saveBranch', branch: { nameAr: 'فرع محفوظ' } });
   const key = masterDataStorageKey(tenantId);
   const original = window.localStorage.getItem(key);
-  const write = vi.spyOn(window.localStorage, 'setItem')
+  // jsdom Storage is a proxy. Spy on the method owner, including plain-object shims.
+  const target = Object.prototype.hasOwnProperty.call(window.localStorage, 'setItem')
+    ? window.localStorage : Storage.prototype;
+  const write = vi.spyOn(target, 'setItem')
     .mockImplementation(() => { throw new Error('quota'); });
   try {
     await expect(saveDemoMasterData(tenantId, {
       action: 'saveBranch', branch: { nameAr: 'فرع لم يُحفظ' },
     })).rejects.toThrow('تعذّر حفظ البيانات');
+    expect(write).toHaveBeenCalledWith(key, expect.any(String));
     expect(window.localStorage.getItem(key)).toBe(original);
   } finally {
     write.mockRestore();

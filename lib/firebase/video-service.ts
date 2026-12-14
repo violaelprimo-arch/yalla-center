@@ -83,7 +83,8 @@ export async function authorizeVideoUser(
     : isTenantStaff
       ? membership!.role
       : 'STUDENT';
-  const isStaff = isPlatformOwner || isTenantStaff;
+  if (!isPlatformOwner && !isTenantStaff) throw new VideoServiceError(403, 'الحساب غير مرتبط بهذا السنتر');
+  const isStaff = isPlatformOwner || role === 'CENTER_ADMIN' || role === 'TEACHER';
 
   return { store, uid, email, role, isStaff };
 }
@@ -232,7 +233,7 @@ export async function updateEducationalVideo(
     throw new VideoServiceError(404, 'الفيديو التعليمي غير موجود');
   }
 
-  if (!canManageAll && existing.teacherId !== teacherId && !existing.teacherId.includes(teacherId)) {
+  if (!canManageAll && existing.teacherId !== teacherId) {
     throw new VideoServiceError(403, 'غير مصرح لك بتعديل هذا الفيديو');
   }
 
@@ -428,7 +429,8 @@ export async function redeemVideoActivationCode(
   tenantId: string,
   studentId: string,
   studentName: string,
-  rawCode: string
+  rawCode: string,
+  canView?: (video: EducationalVideo) => boolean
 ): Promise<{ entitlement: VideoStudentEntitlement; video: EducationalVideo }> {
   const codeHash = await hashActivationCode(rawCode);
 
@@ -460,7 +462,14 @@ export async function redeemVideoActivationCode(
     throw new VideoServiceError(404, 'الفيديو التعليمي المرتبط بهذا الكود لم يعد متاحاً');
   }
 
+  if (video.status !== 'published' || (canView && !canView(video))) {
+    throw new VideoServiceError(403, 'الفيديو غير متاح لهذا الطالب');
+  }
   const entitlementId = `${studentId}_${video.id}`;
+  const previous = await store.getDocument<VideoStudentEntitlement>(`${ENTITLEMENTS_COLLECTION}/${entitlementId}`);
+  if (previous.exists && previous.data.codeId === codeRecord.id) {
+    throw new VideoServiceError(400, 'فعّلت هذا الكود من قبل');
+  }
   const now = new Date().toISOString();
 
   // Create or refresh entitlement
@@ -618,7 +627,8 @@ export async function recordPlaybackProgress(
     totalDurationSeconds > 0 ? Math.min(100, Math.round((watchedSeconds / totalDurationSeconds) * 100)) : 0;
 
   // Threshold: at least 45 seconds or 20% of duration
-  const shouldCount = !existingSession.exists && (watchedSeconds >= 45 || completionPercentage >= 20);
+  const alreadyCounted = existingSession.exists && existingSession.data.isCountedSession;
+  const shouldCount = !alreadyCounted && (watchedSeconds >= 45 || completionPercentage >= 20);
 
   const sessionRecord: VideoPlaybackSession = {
     id: sessionId,
@@ -649,7 +659,18 @@ export async function recordPlaybackProgress(
   );
 
   let consumed = 0;
-  const max = video.maxAuthorizedViews || 5;
+  const entitlement = entDoc.exists ? entDoc.data : undefined;
+  const max = entitlement?.maxSessions || video.maxAuthorizedViews || 5;
+  if (video.accessPolicy === 'requires_code' && !video.isFreePreview && !entitlement?.isActive) {
+    throw new VideoServiceError(403, 'يتطلب الفيديو كود تفعيل');
+  }
+  if (entitlement && (!entitlement.isActive || entitlement.tenantId !== tenantId ||
+      (entitlement.expiresAt && Date.parse(entitlement.expiresAt) <= Date.now()))) {
+    throw new VideoServiceError(403, 'انتهت صلاحية المشاهدة');
+  }
+  if (!alreadyCounted && (entitlement?.consumedSessions || 0) >= max) {
+    throw new VideoServiceError(403, 'استنفدت جلسات المشاهدة المتاحة');
+  }
 
   if (shouldCount) {
     if (entDoc.exists && entDoc.data) {

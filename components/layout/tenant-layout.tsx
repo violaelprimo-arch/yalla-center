@@ -55,6 +55,15 @@ export function TenantLayout({ children }: { children: React.ReactNode }) {
   };
 
   // Independent shell for Teacher (/center/[slug]/teacher exact route or child route, never /teachers)
+  if (normalizedPath === `/center/${tenant.slug}/videos` &&
+      (!isVerifiedSession || currentRole === 'TEACHER')) {
+    return <main dir="rtl" className="mx-auto max-w-6xl p-4 space-y-4">
+      <Link href={`/teacher/${tenant.slug}`} prefetch={false} className="inline-flex gap-2 items-center">
+        <ArrowRight size={16} /> العودة إلى بوابة المعلم
+      </Link>
+      {children}
+    </main>;
+  }
   if (isTeacherSubroute) {
     return <>{children}</>;
   }

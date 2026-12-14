@@ -80,7 +80,7 @@ export function TenantProvider({
 
   // Synchronize live verified profile & role from server (/api/auth/me -> Firestore staff_memberships)
   useEffect(() => {
-    if (!authSession.user || !authSession.idToken) return;
+    if (!authSession.idToken) return;
     let active = true;
 
     fetch('/api/auth/me', {

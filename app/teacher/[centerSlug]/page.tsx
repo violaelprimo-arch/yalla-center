@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import {
+  Video,
   CalendarClock,
   LogOut,
   UserRound,
@@ -386,6 +387,10 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
         {/* Authenticated Teacher Dashboard */}
         {portal && (
           <>
+            <Link href={`/center/${centerSlug}/videos`} prefetch={false}
+              className="inline-flex items-center gap-2 rounded-xl bg-brand-cyan-600 px-4 py-2 font-bold text-white">
+              <Video className="h-5 w-5" /> فيديوهاتي وأكواد المشاهدة
+            </Link>
             {/* Teacher Identity Banner */}
             <div className="card-elevated p-5 sm:p-6 rounded-3xl border border-brand-cyan-500/30 bg-gradient-to-l from-brand-cyan-500/10 via-card to-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4">

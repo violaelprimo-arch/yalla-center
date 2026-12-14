@@ -157,7 +157,7 @@ export default function ParentPortalPage() {
           لا يوجد طلاب مرتبطون برقم هاتف أو حساب ولي الأمر هذا داخل {tenant.nameAr} حتى الآن. تواصل مع إدارة السنتر لربط ملفات أبنائك ببياناتك.
         </p>
         <div className="pt-2">
-          <Link href="/login">
+          <Link prefetch={false} href="/login">
             <Button variant="outline" size="sm" className="font-bold">
               تبديل الحساب / تسجيل الدخول
             </Button>

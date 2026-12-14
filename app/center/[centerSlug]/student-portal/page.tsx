@@ -157,7 +157,7 @@ export default function StudentPortalPage() {
           لا يوجد ملف طالب نشط مرتبط بهذا الحساب في {tenant.nameAr} حالياً. سجّل الدخول بحساب الطالب المعتمد من إدارة السنتر لعرض الحصص والدرجات والمذكرات.
         </p>
         <div className="pt-2 flex justify-center gap-3">
-          <Link href="/login">
+          <Link prefetch={false} href="/login">
             <Button variant="cyan" size="sm" className="font-bold">
               تسجيل الدخول بحساب الطالب
             </Button>

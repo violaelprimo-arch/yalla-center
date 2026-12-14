@@ -58,6 +58,13 @@ function isRoleAllowedForPath(pathname: string, role: string): boolean {
     return role === 'TEACHER';
   }
 
+  if (pathname.startsWith('/center/')) {
+    const section = pathname.split('/')[3];
+    if (role === 'STUDENT') return section === 'student-portal' || section === 'exams';
+    if (role === 'PARENT') return section === 'parent-portal';
+    if (section === 'videos') return role === 'TEACHER' || role === 'CENTER_ADMIN';
+  }
+
   // Finance is strictly for Center Admin, Branch Manager, and Accountant
   if (/\/center\/[^/]+\/finance(\/.*)?$/.test(pathname)) {
     return ['CENTER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'].includes(role);
@@ -152,7 +159,7 @@ export async function middleware(request: NextRequest) {
         );
       }
       const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = userRole === 'STUDENT'
+      redirectUrl.pathname = userRole === 'PARENT' ? `/center/${userTenantSlug}/parent-portal` : userRole === 'STUDENT'
         ? `/center/${userTenantSlug || 'al-maher'}/student-portal`
         : `/center/${userTenantSlug || 'al-maher'}`;
       return NextResponse.redirect(redirectUrl);
@@ -310,7 +317,7 @@ export async function middleware(request: NextRequest) {
       const memberTenant = membership?.tenantId ? await dal.getTenantById(membership.tenantId).catch(() => null) : null;
       const slug = memberTenant?.slug || 'al-maher';
       const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = verifiedRole === 'STUDENT'
+      redirectUrl.pathname = verifiedRole === 'PARENT' ? `/center/${slug}/parent-portal` : verifiedRole === 'STUDENT'
         ? `/center/${slug}/student-portal`
         : verifiedRole === 'TEACHER'
         ? `/teacher/${slug}`
