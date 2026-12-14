@@ -47,7 +47,8 @@ export async function POST(req: NextRequest) {
       DEFAULT_FIREBASE_WEB_CONFIG.apiKey;
 
     const resetUrl = `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${apiKey}`;
-    await fetch(resetUrl, {
+    const response = await fetch(resetUrl, {
+      signal: AbortSignal.timeout(12000),
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -56,15 +57,16 @@ export async function POST(req: NextRequest) {
       }),
     });
 
+    if (response.status >= 500 || response.status === 429) {
+      return reply({ error: 'خدمة الاستعادة غير متاحة مؤقتًا.' }, 503);
+    }
+
     // Always return safe ambiguous message to prevent account enumeration
     return reply({
       success: true,
       message: 'إذا كان هذا الحساب مسجلاً في المنصة، فستصلك رسالة إعادة ضبط كلمة المرور على البريد الإلكتروني المسجل.',
     });
   } catch {
-    return reply({
-      success: true,
-      message: 'إذا كان هذا الحساب مسجلاً في المنصة، فستصلك رسالة إعادة ضبط كلمة المرور على البريد الإلكتروني المسجل.',
-    });
+    return reply({ error: 'تعذّر الاتصال بخدمة استعادة كلمة المرور.' }, 503);
   }
 }

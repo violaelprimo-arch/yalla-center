@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import {
   ShieldCheck,
   Building2,
@@ -30,16 +30,55 @@ import {
   getFirebaseClientServices,
   signInFirebaseGoogle,
   signInFirebaseStaff,
-  useFirebaseAuthSession,
 } from '@/lib/firebase/client';
 import { getArabicAuthErrorMessage } from '@/lib/firebase/errors';
 
+function loginDestination(requested: string | null, fallback: string) {
+  if (!requested || !requested.startsWith('/') || /[\\\u0000-\u001f]/.test(requested)) return fallback;
+  try {
+    const target = new URL(requested, window.location.origin);
+    const root = fallback.split('/')[1];
+    if (target.origin !== window.location.origin || !['owner', 'center', 'teacher'].includes(root)) return fallback;
+    const base = root === 'owner' ? '/owner' : fallback.split('/').slice(0, 3).join('/');
+    if (target.pathname !== base && !target.pathname.startsWith(base + '/')) return fallback;
+    return target.pathname + target.search + target.hash;
+  } catch {
+    return fallback;
+  }
+}
+
+async function authRequest(path: string, body: object) {
+  if (navigator.onLine === false) throw new Error('الجهاز غير متصل بالإنترنت. اتصل بالشبكة ثم أعد المحاولة.');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch(path, {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body), signal: controller.signal,
+    });
+    if (res.status >= 500) throw new Error('خدمة الحسابات غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.');
+    if (res.status === 429) throw new Error('محاولات كثيرة. انتظر قليلًا ثم أعد المحاولة.');
+    const data = await res.json();
+    if (!data || typeof data !== 'object') throw new Error('استجابة غير مكتملة من الخادم. أعد المحاولة.');
+    if (!res.ok) throw new Error(getArabicAuthErrorMessage(data.error || 'تعذّر إتمام الطلب.'));
+    return data;
+  } catch (err) {
+    if (controller.signal.aborted) throw new Error('انتهت مهلة الاتصال بعد ٢٠ ثانية. تحقق من الشبكة ثم أعد المحاولة.');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function saveSessionToken(token: string) {
+  try { sessionStorage.setItem('yc_id_token', token); } catch { /* HttpOnly session remains available. */ }
+}
+
 function LoginForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const redirectParam = searchParams.get('redirect');
 
-  const authSession = useFirebaseAuthSession();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -55,98 +94,65 @@ function LoginForm() {
   const [resetMsg, setResetMsg] = useState<string | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
 
-  const handleAuthenticatedUser = async (idToken: string) => {
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      });
-      const data = await res.json();
-      if (res.ok && data.authenticated && data.user && data.defaultRedirectUrl) {
-        if (typeof window !== 'undefined') {
-          sessionStorage.setItem('yc_id_token', idToken);
-        }
-        const destination = redirectParam || data.defaultRedirectUrl;
-        setSuccessMsg(`مرحبًا بك، ${data.user.displayName}. جارٍ تحويلك إلى بوابتك...`);
-        router.replace(destination);
-      } else {
-        setErrorMsg(data?.error || 'تعذّر التحقق من الصلاحيات السحابية للحساب.');
-        setGoogleBusy(false);
-      }
-    } catch {
-      setErrorMsg('تعذّر الاتصال بخادم التحقق من الصلاحيات.');
-      setGoogleBusy(false);
-    }
+  const enterPortal = (data: { defaultRedirectUrl: string; user: { displayName: string } }) => {
+    const destination = loginDestination(redirectParam, data.defaultRedirectUrl);
+    setSuccessMsg(`مرحبًا بك، ${data.user.displayName}. جارٍ تحويلك إلى بوابتك...`);
+    window.location.replace(destination);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy || googleBusy) return;
     if (!identifier.trim() || !password) {
       setErrorMsg('يرجى إدخال اسم المستخدم أو البريد الإلكتروني وكلمة المرور');
       return;
     }
-
     setBusy(true);
     setErrorMsg(null);
     setSuccessMsg(null);
-
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          identifier: identifier.trim(),
-          password,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok || !data.authenticated) {
-        const errorText = data.error || 'اسم المستخدم أو كلمة المرور غير صحيحة';
-        setErrorMsg(getArabicAuthErrorMessage(errorText));
-        setBusy(false);
-        return;
+      const data = await authRequest('/api/auth/login', { identifier: identifier.trim(), password });
+      if (!data.authenticated || !data.user || !data.defaultRedirectUrl) {
+        throw new Error('تعذّر تحديد بوابة الحساب. يرجى إعادة المحاولة.');
       }
-
-      // Successful server-side authentication
-      if (data.user && data.defaultRedirectUrl) {
-        if (data.idToken && typeof window !== 'undefined') {
-          sessionStorage.setItem('yc_id_token', data.idToken);
-          if (data.user.email && password) {
-            const services = getFirebaseClientServices();
-            if (services) {
-              await signInFirebaseStaff(data.user.email, password).catch((clientErr) => {
-                console.warn('Client Firebase persistence sync skipped:', clientErr instanceof Error ? clientErr.message : 'unknown');
-              });
-            }
-          }
-        }
-        setSuccessMsg(`مرحبًا بك، ${data.user.displayName}. جارٍ تحويلك إلى بوابتك المعتمدة...`);
-        const destination = redirectParam || data.defaultRedirectUrl;
-        router.replace(destination);
+      if (data.idToken) saveSessionToken(data.idToken);
+      if (data.idToken && data.user.email) {
+        // The server has already set the session cookie. Limit optional browser persistence.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            signInFirebaseStaff(data.user.email, password).catch(() => undefined),
+            new Promise<void>(resolve => { timer = setTimeout(resolve, 5000); }),
+          ]);
+        } finally { clearTimeout(timer); }
       }
-    } catch {
-      setErrorMsg('تعذّر الاتصال بخدمة تسجيل الدخول. يرجى التحقق من اتصال الإنترنت.');
+      enterPortal(data);
+    } catch (err) {
+      setErrorMsg(getArabicAuthErrorMessage(err, 'تعذّر الاتصال بخدمة تسجيل الدخول. تحقق من الشبكة ثم أعد المحاولة.'));
+    } finally {
       setBusy(false);
     }
   };
 
   const handleGoogleSignIn = async () => {
+    if (busy || googleBusy) return;
     setGoogleBusy(true);
     setErrorMsg(null);
+    setSuccessMsg(null);
     try {
       await signInFirebaseGoogle();
-      const services = getFirebaseClientServices();
-      const currentUser = services?.auth.currentUser;
-      if (currentUser) {
-        const idToken = await currentUser.getIdToken();
-        await handleAuthenticatedUser(idToken);
+      const currentUser = getFirebaseClientServices()?.auth.currentUser;
+      if (!currentUser) throw new Error('لم يكتمل تسجيل الدخول بحساب Google.');
+      const idToken = await currentUser.getIdToken();
+      const data = await authRequest('/api/auth/login', { idToken });
+      if (!data.authenticated || !data.user || !data.defaultRedirectUrl) {
+        throw new Error('تعذّر التحقق من صلاحيات الحساب.');
       }
-    } catch (err: unknown) {
-      const msg = getArabicAuthErrorMessage(err, 'تعذّر إتمام تسجيل الدخول بحساب Google');
-      setErrorMsg(msg);
+      saveSessionToken(idToken);
+      enterPortal(data);
+    } catch (err) {
+      setErrorMsg(getArabicAuthErrorMessage(err, 'تعذّر إتمام تسجيل الدخول بحساب Google'));
+    } finally {
       setGoogleBusy(false);
     }
   };
@@ -163,18 +169,14 @@ function LoginForm() {
     setResetError(null);
 
     try {
-      const res = await fetch('/api/auth/reset-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: resetIdentifier.trim() }),
-      });
-      const data = await res.json();
+      const data = await authRequest('/api/auth/reset-password', { identifier: resetIdentifier.trim() });
+      if (!data.success) throw new Error('لم يكتمل طلب الاستعادة.');
       setResetMsg(
         data.message ||
           'إذا كان هذا الحساب مسجلاً لدينا، فستصلك تعليمات استعادة كلمة المرور عبر البريد الإلكتروني.'
       );
-    } catch {
-      setResetError('تعذّر إرسال طلب الاستعادة. حاول مجددًا لاحقًا.');
+    } catch (err) {
+      setResetError(getArabicAuthErrorMessage(err, 'تعذّر إرسال طلب الاستعادة. حاول مجددًا لاحقًا.'));
     } finally {
       setResetBusy(false);
     }
@@ -222,7 +224,7 @@ function LoginForm() {
           {errorMsg && (
             <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{errorMsg}</span>
+              <span role="alert">{errorMsg}</span>
             </div>
           )}
 

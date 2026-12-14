@@ -213,6 +213,7 @@ export async function syncServerAuthSession(idToken: string): Promise<{ ok: bool
   }
   inFlightCookieSyncToken = idToken;
   inFlightCookieSync = fetch('/api/auth/session', {
+    signal: AbortSignal.timeout(10000),
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin',
@@ -244,7 +245,7 @@ export async function signInFirebaseStaff(email: string, password: string): Prom
   }
   await ensureFirebasePersistence(services.auth);
   const credential = await signInWithEmailAndPassword(services.auth, email.trim(), password);
-  const idToken = await credential.user.getIdToken(true);
+  const idToken = await credential.user.getIdToken();
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.setItem('yc_id_token', idToken);
@@ -268,7 +269,7 @@ export async function signInFirebaseGoogle(): Promise<void> {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   const credential = await signInWithPopup(services.auth, provider);
-  const idToken = await credential.user.getIdToken(true);
+  const idToken = await credential.user.getIdToken();
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.setItem('yc_id_token', idToken);
@@ -295,7 +296,7 @@ export async function signOutFirebaseStaff(): Promise<void> {
       document.cookie = 'yc_role=; path=/; max-age=0; SameSite=Lax';
       document.cookie = 'yc_tenant=; path=/; max-age=0; SameSite=Lax';
       document.cookie = 'yc_user_id=; path=/; max-age=0; SameSite=Lax';
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+      await fetch('/api/auth/logout', { signal: AbortSignal.timeout(10000), method: 'POST', credentials: 'same-origin' }).catch(() => {});
     } catch {}
   }
   const services = getFirebaseClientServices();
@@ -349,6 +350,21 @@ export async function getFreshFirebaseIdToken(forceRefresh = false): Promise<str
   return getStoredFallbackToken();
 }
 
+async function fetchPortal(input: RequestInfo | URL, init: RequestInit): Promise<Response> {
+  const method = (init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+  // Never replay a write or override an explicit cancellation policy.
+  if (init.signal || input instanceof Request || !['GET', 'HEAD'].includes(method)) {
+    return fetch(input, init);
+  }
+  try {
+    return await fetch(input, { ...init, signal: AbortSignal.timeout(20000) });
+  } catch (err) {
+    if (!(err instanceof TypeError || (err instanceof Error && err.name === 'TimeoutError')) ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false)) throw err;
+    return fetch(input, { ...init, signal: AbortSignal.timeout(20000) });
+  }
+}
+
 export async function authorizedFetch(
   input: RequestInfo | URL,
   init: RequestInit = {}
@@ -362,13 +378,13 @@ export async function authorizedFetch(
   };
 
   let token = await getFreshFirebaseIdToken(false);
-  let res = await fetch(input, { ...init, headers: buildHeaders(token), credentials: 'same-origin' });
+  let res = await fetchPortal(input, { ...init, headers: buildHeaders(token), credentials: 'same-origin' });
   if (res.status === 401) {
     const refreshed = await getFreshFirebaseIdToken(true);
     if (refreshed && refreshed !== token) {
       const retryHeaders = new Headers(init.headers);
       retryHeaders.set('Authorization', `Bearer ${refreshed}`);
-      res = await fetch(input, { ...init, headers: retryHeaders, credentials: 'same-origin' });
+      res = await fetchPortal(input, { ...init, headers: retryHeaders, credentials: 'same-origin' });
     }
   }
   return res;

@@ -134,6 +134,7 @@ export async function POST(req: NextRequest) {
       const signInWithEmail = async (loginTargetEmail: string) => {
         const authUrl = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`;
         const authRes = await fetch(authUrl, {
+          signal: AbortSignal.timeout(12000),
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -142,6 +143,7 @@ export async function POST(req: NextRequest) {
             returnSecureToken: true,
           }),
         });
+        if (authRes.status >= 500) throw new Error('Authentication provider unavailable');
         const authData = (await authRes.json()) as {
           idToken?: string;
           localId?: string;
@@ -318,8 +320,7 @@ export async function POST(req: NextRequest) {
     });
 
     return response;
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : 'تعذّر إتمام تسجيل الدخول';
-    return reply({ error: msg }, 500);
+  } catch {
+    return reply({ error: 'تعذّر إتمام تسجيل الدخول حاليًا. أعد المحاولة بعد قليل.' }, 503);
   }
 }
