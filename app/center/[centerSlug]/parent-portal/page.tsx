@@ -1,4 +1,5 @@
 'use client';
+import { isLinkedChild } from '@/lib/portal-family';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
@@ -72,12 +73,7 @@ export default function ParentPortalPage() {
     dal.getUsers(tenant.id, { role: 'STUDENT' })
       .then((allStudents) => {
         if (!active) return;
-        const linked = allStudents.filter(
-          (st) =>
-            (currentUser.phone && st.guardianPhone === currentUser.phone) ||
-            (currentUser.email && st.email?.toLowerCase() === currentUser.email.toLowerCase()) ||
-            st.id === currentUser.id
-        );
+        const linked = allStudents.filter(st => isLinkedChild(currentUser, st));
         const list =
           linked.length > 0
             ? linked

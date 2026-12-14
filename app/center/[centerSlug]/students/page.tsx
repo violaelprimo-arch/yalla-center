@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   GraduationCap,
@@ -222,6 +223,14 @@ export default function StudentsDirectoryPage() {
           </Button>
         </div>
       </div>
+
+      {masterData.ready && !masterData.error && !masterStages.some(stage => stage.grades.length > 0) && (
+        <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm">
+          لتسجيل أول طالب، لازم تضيف مرحلة وصف دراسي الأول.{' '}
+          {masterData.canEdit ? <Link prefetch={false} className="underline font-bold" href={`/center/${tenant.slug}/stages`}>إعداد المراحل والصفوف</Link>
+            : 'اطلب من مدير السنتر إعداد المراحل والصفوف.'}
+        </p>
+      )}
 
       {/* 4 Animated Summary Metric Cards */}
       <StaggeredCardGrid columns={4}>
@@ -787,6 +796,8 @@ function StudentRegistrationModal({
 }) {
   const { tenant } = useTenant();
   const [fullName, setFullName] = useState('');
+  const [studentEmail, setStudentEmail] = useState('');
+  const [guardianEmail, setGuardianEmail] = useState('');
   const [studentCode, setStudentCode] = useState('');
   const [phone, setPhone] = useState('');
   const [nationalId, setNationalId] = useState('');
@@ -871,7 +882,17 @@ function StudentRegistrationModal({
     setErrorMessage(null);
 
     try {
+      const email = studentEmail.trim().toLowerCase();
+      const parentEmail = guardianEmail.trim().toLowerCase();
+      if (email && email === parentEmail) throw new Error('استخدم بريدًا مختلفًا لكل حساب');
+      const records = await dal.getUsers(tenantId, { role: 'STUDENT' });
+      if (records.some((r: User) => r.studentCode?.trim().toLowerCase() === studentCode.trim().toLowerCase()))
+        throw new Error('كود الطالب مستخدم بالفعل. اختر كودًا آخر.');
+      if (email && records.some((r: User) => r.email?.trim().toLowerCase() === email))
+        throw new Error('البريد مرتبط بطالب آخر في السنتر.');
       await dal.createStudent(tenantId, {
+        email: email || undefined,
+        guardianEmail: parentEmail || undefined,
         fullName: fullName.trim(),
         studentCode: studentCode.trim(),
         phone: phone.trim() || undefined,
@@ -942,6 +963,14 @@ function StudentRegistrationModal({
                 />
               </div>
 
+              <label className="text-xs font-semibold">بريد حساب الطالب المفعّل (اختياري)
+                <input type="email" dir="ltr" autoComplete="off" value={studentEmail} onChange={e => setStudentEmail(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 bg-background border border-border rounded-xl" />
+              </label>
+              <label className="text-xs font-semibold">بريد حساب ولي الأمر المفعّل (اختياري)
+                <input type="email" dir="ltr" autoComplete="off" value={guardianEmail} onChange={e => setGuardianEmail(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 bg-background border border-border rounded-xl" />
+              </label>
               <div>
                 <label className="block text-xs font-semibold mb-1 text-foreground">هاتف الطالب</label>
                 <input

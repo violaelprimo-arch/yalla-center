@@ -151,6 +151,7 @@ export interface User {
   seatNumber?: string;
   guardianName?: string;
   guardianPhone?: string;
+  guardianEmail?: string;
   balanceDue: number;
   isActive: boolean;
   createdAt: string;
@@ -687,6 +688,7 @@ export interface CreateStudentInput {
   seatNumber?: string;
   guardianName?: string;
   guardianPhone?: string;
+  guardianEmail?: string;
   avatarUrl?: string;
 }
 
