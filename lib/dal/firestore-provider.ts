@@ -613,6 +613,8 @@ export class FirestoreDataProvider implements IDataProvider {
       seatNumber: input.seatNumber,
       guardianName: input.guardianName,
       guardianPhone: input.guardianPhone,
+      guardianEmail: input.guardianEmail?.trim().toLowerCase(),
+      email: input.email?.trim().toLowerCase(),
       avatarUrl: input.avatarUrl,
       studentCode: input.studentCode?.trim() || `STD-${Math.floor(10000 + Math.random() * 90000)}`,
       balanceDue: 0,

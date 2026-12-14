@@ -1,3 +1,4 @@
+import { studentAudience } from '@/lib/videos/student-audience';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDataProvider } from '@/lib/dal/factory';
 import {
@@ -30,15 +31,18 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (!tenant?.isActive) return reply({ error: 'السنتر غير متاح' }, 404);
 
     const authHeader = resolveRequestAuthorization(req);
-    const { store, uid, email } = await authorizeVideoUser(authHeader, tenant.id);
+    const { store, uid, email, role } = await authorizeVideoUser(authHeader, tenant.id);
 
     const body = await req.json().catch(() => null);
     if (!body || !body.code) {
       return reply({ error: 'يرجى إدخال كود التفعيل' }, 400);
     }
 
+    if (role !== 'STUDENT') return reply({ error: 'يلزم حساب طالب' }, 403);
+    const allowed = await studentAudience(authHeader, tenant.id, uid, email);
+
     const studentName = body.studentName || email || 'طالب';
-    const result = await redeemVideoActivationCode(store, tenant.id, uid, studentName, String(body.code));
+    const result = await redeemVideoActivationCode(store, tenant.id, uid, studentName, String(body.code), allowed);
 
     return reply({
       success: true,

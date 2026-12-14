@@ -84,7 +84,7 @@ export function YouTubePlayer({
         setWatchedSeconds((prev) => {
           const next = prev + 1;
           // Report every 30 seconds
-          if (next % 30 === 0) {
+          if (next === 45 || next % 30 === 0) {
             reportProgress(next);
           }
           return next;

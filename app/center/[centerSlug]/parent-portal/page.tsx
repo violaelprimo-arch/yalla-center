@@ -1,4 +1,5 @@
 'use client';
+import { isLinkedChild } from '@/lib/portal-family';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
@@ -72,12 +73,7 @@ export default function ParentPortalPage() {
     dal.getUsers(tenant.id, { role: 'STUDENT' })
       .then((allStudents) => {
         if (!active) return;
-        const linked = allStudents.filter(
-          (st) =>
-            (currentUser.phone && st.guardianPhone === currentUser.phone) ||
-            (currentUser.email && st.email?.toLowerCase() === currentUser.email.toLowerCase()) ||
-            st.id === currentUser.id
-        );
+        const linked = allStudents.filter(st => isLinkedChild(currentUser, st));
         const list =
           linked.length > 0
             ? linked
@@ -104,6 +100,12 @@ export default function ParentPortalPage() {
 
   useEffect(() => {
     if (!activeChild) return;
+    setLoading(true);
+    setNotifications([]);
+    setSubmissions([]);
+    setInvoices([]);
+    setAttendance([]);
+    setEnrollments([]);
     let active = true;
     Promise.all([
       dal.getStudentEnrollmentDetails(tenant.id, activeChild.id).catch(() => []),
@@ -116,7 +118,10 @@ export default function ParentPortalPage() {
         setEnrollments(enr);
         setAttendance(att);
         setInvoices(inv);
-        setNotifications(notifs);
+        setNotifications(notifs.filter(item => item.tenantId === tenant.id && (
+          item.recipientUserId === activeChild.id || item.recipientUserId === currentUser.id ||
+          (!!activeChild.guardianPhone && item.recipientPhone === activeChild.guardianPhone)
+        )));
 
         const groupIds = [...new Set(enr.map((e) => e.groupId))];
         if (groupIds.length > 0) {
@@ -127,7 +132,7 @@ export default function ParentPortalPage() {
         } else {
           setSubmissions([]);
         }
-        setLoading(false);
+        if (active) setLoading(false);
       })
       .catch(() => {
         if (active) setLoading(false);
@@ -136,7 +141,7 @@ export default function ParentPortalPage() {
     return () => {
       active = false;
     };
-  }, [dal, tenant.id, activeChild]);
+  }, [dal, tenant.id, activeChild, currentUser.id]);
 
   if (loading) {
     return (
@@ -157,7 +162,7 @@ export default function ParentPortalPage() {
           لا يوجد طلاب مرتبطون برقم هاتف أو حساب ولي الأمر هذا داخل {tenant.nameAr} حتى الآن. تواصل مع إدارة السنتر لربط ملفات أبنائك ببياناتك.
         </p>
         <div className="pt-2">
-          <Link href="/login">
+          <Link prefetch={false} href="/login">
             <Button variant="outline" size="sm" className="font-bold">
               تبديل الحساب / تسجيل الدخول
             </Button>

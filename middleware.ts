@@ -58,6 +58,13 @@ function isRoleAllowedForPath(pathname: string, role: string): boolean {
     return role === 'TEACHER';
   }
 
+  if (pathname.startsWith('/center/')) {
+    const section = pathname.split('/')[3];
+    if (role === 'STUDENT') return section === 'student-portal' || /^\/center\/[^/]+\/exams\/[^/]+\/run\/?$/.test(pathname);
+    if (role === 'PARENT') return section === 'parent-portal';
+    if (section === 'videos') return role === 'TEACHER' || role === 'CENTER_ADMIN';
+  }
+
   // Finance is strictly for Center Admin, Branch Manager, and Accountant
   if (/\/center\/[^/]+\/finance(\/.*)?$/.test(pathname)) {
     return ['CENTER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'].includes(role);
@@ -140,24 +147,6 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(redirectUrl);
     }
 
-    if (!isRoleAllowedForPath(pathname, userRole)) {
-      if (pathname.startsWith('/api/')) {
-        return new NextResponse(
-          JSON.stringify({
-            error: 'FORBIDDEN',
-            status: 403,
-            message: 'غير مصرح لك بالوصول إلى هذا المورد',
-          }),
-          { status: 403, headers: { 'content-type': 'application/json' } }
-        );
-      }
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = userRole === 'STUDENT'
-        ? `/center/${userTenantSlug || 'al-maher'}/student-portal`
-        : `/center/${userTenantSlug || 'al-maher'}`;
-      return NextResponse.redirect(redirectUrl);
-    }
-
     if (pathname.startsWith('/center/')) {
       const segments = pathname.split('/').filter(Boolean);
       const requestedCenterSlug = segments[1];
@@ -178,6 +167,24 @@ export async function middleware(request: NextRequest) {
           { status: 403, headers: { 'content-type': 'application/json' } }
         );
       }
+    }
+
+    if (!isRoleAllowedForPath(pathname, userRole)) {
+      if (pathname.startsWith('/api/')) {
+        return new NextResponse(
+          JSON.stringify({
+            error: 'FORBIDDEN',
+            status: 403,
+            message: 'غير مصرح لك بالوصول إلى هذا المورد',
+          }),
+          { status: 403, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = userRole === 'PARENT' ? `/center/${userTenantSlug}/parent-portal` : userRole === 'STUDENT'
+        ? `/center/${userTenantSlug || 'al-maher'}/student-portal`
+        : `/center/${userTenantSlug || 'al-maher'}`;
+      return NextResponse.redirect(redirectUrl);
     }
 
     requestHeaders.set('x-user-id', userId);
@@ -295,29 +302,6 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(redirectUrl);
     }
 
-    if (!isRoleAllowedForPath(pathname, verifiedRole)) {
-      if (pathname.startsWith('/api/')) {
-        return new NextResponse(
-          JSON.stringify({
-            error: 'FORBIDDEN',
-            status: 403,
-            message: 'غير مصرح لك بالوصول إلى هذا المورد',
-          }),
-          { status: 403, headers: { 'content-type': 'application/json' } }
-        );
-      }
-      const dal = getDataProvider(rawToken);
-      const memberTenant = membership?.tenantId ? await dal.getTenantById(membership.tenantId).catch(() => null) : null;
-      const slug = memberTenant?.slug || 'al-maher';
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = verifiedRole === 'STUDENT'
-        ? `/center/${slug}/student-portal`
-        : verifiedRole === 'TEACHER'
-        ? `/teacher/${slug}`
-        : `/center/${slug}`;
-      return NextResponse.redirect(redirectUrl);
-    }
-
     let requestedTenantValid = true;
     if ((isCenterRoute || isTeacherRoute) && !isPublicPortal && !isOwner && requestedCenterSlug) {
       const dal = getDataProvider(rawToken);
@@ -333,6 +317,29 @@ export async function middleware(request: NextRequest) {
           { status: 403, headers: { 'content-type': 'application/json' } }
         );
       }
+    }
+
+    if (!isRoleAllowedForPath(pathname, verifiedRole)) {
+      if (pathname.startsWith('/api/')) {
+        return new NextResponse(
+          JSON.stringify({
+            error: 'FORBIDDEN',
+            status: 403,
+            message: 'غير مصرح لك بالوصول إلى هذا المورد',
+          }),
+          { status: 403, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      const dal = getDataProvider(rawToken);
+      const memberTenant = membership?.tenantId ? await dal.getTenantById(membership.tenantId).catch(() => null) : null;
+      const slug = memberTenant?.slug || 'al-maher';
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = verifiedRole === 'PARENT' ? `/center/${slug}/parent-portal` : verifiedRole === 'STUDENT'
+        ? `/center/${slug}/student-portal`
+        : verifiedRole === 'TEACHER'
+        ? `/teacher/${slug}`
+        : `/center/${slug}`;
+      return NextResponse.redirect(redirectUrl);
     }
 
     const tokenExpSec =

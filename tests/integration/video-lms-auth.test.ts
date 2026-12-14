@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import * as firebaseServer from '@/lib/firebase/server';
 import {
   authorizeVideoUser,
+  generateVideoActivationCodes, redeemVideoActivationCode, recordPlaybackProgress, checkStudentVideoAccess,
   createEducationalVideo,
   deleteEducationalVideo,
   resolveRequestAuthorization,
@@ -121,6 +122,27 @@ describe('Educational Video LMS Authentication & Center/Teacher RBAC', () => {
     await expect(authorizeVideoUser(null, 'tenant-elmaher-001')).rejects.toMatchObject({
       statusCode: 401,
     });
+  });
+
+  it('persists code activation and counts a session once when a later heartbeat reaches the threshold', async () => {
+    const store = new InMemoryVideoStore();
+    const video = await createEducationalVideo(store, 'center-a', 'teacher', 'مدرس', {
+      title: 'اختبار المشاهدة', sourceUrl: 'https://youtu.be/kT76C7UV1Bo',
+      stage: 'secondary', grade: '3_sec', subjectId: 'math', subjectName: 'رياضيات',
+      assignedGroupIds: ['g'], accessPolicy: 'requires_code', maxAuthorizedViews: 2,
+    });
+    const [code] = await generateVideoActivationCodes(store, 'center-a', 'teacher', 'مدرس', video.id, video.title, 1, 2);
+    const redeem = () => redeemVideoActivationCode(store, 'center-a', 'student', 'طالب', code.rawCode);
+    const report = (key: string, seconds: number) => recordPlaybackProgress(store, 'center-a', 'student', 'طالب', video.id, key, seconds, 600);
+    await expect(report('start', 45)).rejects.toThrow(VideoServiceError);
+    await redeem();
+    expect((await report('one', 30)).counted).toBe(false);
+    expect((await report('one', 45)).counted).toBe(true);
+    expect((await report('one', 60)).consumedSessions).toBe(1);
+    await expect(redeem()).rejects.toThrow(VideoServiceError);
+    expect((await checkStudentVideoAccess(store, 'center-a', 'student', ['g'], video)).remainingSessions).toBe(1);
+    expect((await report('two', 45)).remainingSessions).toBe(0);
+    await expect(report('three', 45)).rejects.toThrow(VideoServiceError);
   });
 
   it('writes isPublished and maxAllowedSessions and allows CENTER_ADMIN to manage any center video', async () => {

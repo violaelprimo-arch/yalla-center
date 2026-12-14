@@ -44,6 +44,8 @@ export function SessionsGroupsView({
   const { groups, classrooms } = groupData;
   const loading = groupData.loading || masterData.loading;
   const allowGroupManagement = managementEnabled && groupData.canEdit && masterData.ready;
+  const [teacherLoadError, setTeacherLoadError] = useState(false);
+  const [teacherRetry, setTeacherRetry] = useState(0);
   const [baseTeachers, setBaseTeachers] = useState<ScheduleTeacher[]>([]);
   const directory = useTeacherContracts(tenant.id, tenant.slug, groupData.ready, masterData.auth.idToken);
   const teachers = useMemo(() => {
@@ -62,10 +64,15 @@ export function SessionsGroupsView({
 
   useEffect(() => {
     let active = true;
-    getDataProvider().getUsers(tenant.id, { role: 'TEACHER' })
-      .then(records => { if (active) setBaseTeachers(records); });
+    const token = masterData.auth.idToken;
+    setTeacherLoadError(false);
+    setBaseTeachers([]);
+    if (!token && process.env.NODE_ENV !== 'test') return;
+    getDataProvider(token || undefined).getUsers(tenant.id, { role: 'TEACHER' })
+      .then(records => { if (active) setBaseTeachers(records); })
+      .catch(() => { if (active) setTeacherLoadError(true); });
     return () => { active = false; };
-  }, [tenant.id]);
+  }, [tenant.id, masterData.auth.idToken, teacherRetry]);
 
   const [viewMode, setViewMode] = useState<'groups' | 'timetable'>('groups');
 
@@ -194,6 +201,10 @@ export function SessionsGroupsView({
         </div>
       </div>
 
+      {teacherLoadError && <p role="alert" className="no-print text-sm text-rose-600">
+        تعذّر تحميل قائمة المدرسين. <button type="button" className="underline"
+          onClick={() => setTeacherRetry(n => n + 1)}>إعادة المحاولة</button>
+      </p>}
       {!isEmbedded && <div className="no-print">
         <MasterDataStatus />
       </div>}

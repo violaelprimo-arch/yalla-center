@@ -71,14 +71,15 @@ export function VideoEditorModal({
       });
       setPreviewId(activeVideo.youtubeVideoId);
     } else {
+      const initialSubject = subjects.find(sub => sub.stage === stages[0]?.id && sub.grade === stages[0]?.grades[0]?.id);
       setFormData({
         title: '',
         description: '',
         sourceUrl: '',
         stage: stages[0]?.id || '',
         grade: stages[0]?.grades[0]?.id || '',
-        subjectId: subjects[0]?.id || '',
-        subjectName: subjects[0]?.nameAr || '',
+        subjectId: initialSubject?.id || '',
+        subjectName: initialSubject?.nameAr || '',
         unitName: '',
         lessonName: '',
         assignedGroupIds: [],
@@ -103,20 +104,20 @@ export function VideoEditorModal({
     }
   };
 
-  const handleStageChange = (stageId: string) => {
-    const stage = stages.find((s) => s.id === stageId);
-    setFormData((prev) => ({
-      ...prev,
-      stage: stageId,
-      grade: stage?.grades[0]?.id || '',
-    }));
+  const selectClass = (stage: string, grade: string) => {
+    const subject = subjects.find(sub => sub.stage === stage && sub.grade === grade);
+    setFormData(prev => ({ ...prev, stage, grade, subjectId: subject?.id || '',
+      subjectName: subject?.nameAr || '', assignedGroupIds: [] }));
   };
+  const handleStageChange = (stageId: string) =>
+    selectClass(stageId, stages.find(s => s.id === stageId)?.grades[0]?.id || '');
 
   const handleSubjectChange = (subjectId: string) => {
     const sub = subjects.find((s) => s.id === subjectId);
     setFormData((prev) => ({
       ...prev,
       subjectId,
+      assignedGroupIds: [],
       subjectName: sub?.nameAr || '',
     }));
   };
@@ -135,6 +136,10 @@ export function VideoEditorModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formData.stage || !formData.grade || !formData.subjectId || !eligibleSubjects.some(sub => sub.id === formData.subjectId)) {
+      setError('اختر المرحلة والصف ومادة مرتبطة بالصف قبل النشر');
+      return;
+    }
     if (!formData.title.trim()) {
       setError('عنوان الفيديو مطلوب');
       return;
@@ -160,7 +165,8 @@ export function VideoEditorModal({
   if (!isOpen) return null;
 
   const currentStage = stages.find((s) => s.id === formData.stage);
-  const teacherGroups = groups.filter((g) => !teacherId || g.teacherId === teacherId);
+  const eligibleSubjects = subjects.filter(sub => sub.stage === formData.stage && sub.grade === formData.grade);
+  const teacherGroups = groups.filter(g => g.subjectId === formData.subjectId && (!teacherId || g.teacherId === teacherId));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm overflow-y-auto" dir="rtl">
@@ -259,7 +265,7 @@ export function VideoEditorModal({
               <label className="text-xs font-semibold text-foreground block">الصف الدراسي</label>
               <select
                 value={formData.grade}
-                onChange={(e) => setFormData((prev) => ({ ...prev, grade: e.target.value }))}
+                onChange={(e) => selectClass(formData.stage, e.target.value)}
                 className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs text-foreground focus:outline-none focus:border-cyan-500"
               >
                 {currentStage?.grades.map((g) => (
@@ -277,7 +283,8 @@ export function VideoEditorModal({
                 onChange={(e) => handleSubjectChange(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs text-foreground focus:outline-none focus:border-cyan-500"
               >
-                {subjects.map((sub) => (
+                {!eligibleSubjects.length && <option value="">لا توجد مادة لهذا الصف</option>}
+                {eligibleSubjects.map((sub) => (
                   <option key={sub.id} value={sub.id}>
                     {sub.nameAr}
                   </option>
@@ -405,7 +412,7 @@ export function VideoEditorModal({
             <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>
               إلغاء
             </Button>
-            <Button type="submit" variant="cyan" disabled={isSaving || !previewId} className="gap-2">
+            <Button type="submit" variant="cyan" disabled={isSaving || !previewId || !formData.subjectId} className="gap-2">
               <Check className="w-4 h-4" />
               <span>{isSaving ? 'جارٍ الحفظ...' : initialVideo ? 'تحديث الفيديو' : 'نشر الفيديو الآن'}</span>
             </Button>

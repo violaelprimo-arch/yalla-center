@@ -323,7 +323,7 @@ export function Sidebar({
           return (
             <React.Fragment key={item.id}>
               <Link
-                href={itemHref}
+                prefetch={false} href={itemHref}
                 onClick={onNavigate}
                 title={collapsed ? item.titleAr : undefined}
                 className={cn(
@@ -409,7 +409,7 @@ export function Sidebar({
                         return (
                           <Link
                             key={subItem.id}
-                            href={subHref}
+                            prefetch={false} href={subHref}
                             onClick={onNavigate}
                             className={cn(
                               'group relative flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-all duration-150',
@@ -487,7 +487,7 @@ export function Sidebar({
           </Link>
         ) : (
           <Link
-            href="/login"
+            prefetch={false} href="/login"
             className="flex items-center justify-center gap-2 p-2.5 rounded-xl bg-brand-cyan-600/20 text-brand-cyan-300 hover:bg-brand-cyan-600/30 border border-brand-cyan-500/30 text-xs font-bold transition-colors w-full"
           >
             <LogIn className="w-4 h-4 text-brand-cyan-400" />

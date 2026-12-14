@@ -52,6 +52,7 @@ export default function StudentVideosPage({ params }: { params: { centerSlug: st
       const data = await res.json();
       if (data.success) {
         setVideos(data.videos || []);
+        setEntitlements(data.entitlements || {});
       } else {
         setError(data.error || 'تعذّر جلب الفيديوهات المتاحة');
       }
@@ -203,8 +204,8 @@ export default function StudentVideosPage({ params }: { params: { centerSlug: st
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredVideos.map((video) => {
             const ent = entitlements[video.id];
-            const isUnlocked = Boolean(ent) || video.isFreePreview;
-            const remaining = ent ? Math.max(0, ent.maxSessions - ent.consumedSessions) : 0;
+            const isUnlocked = Boolean(ent) || video.isFreePreview || video.accessPolicy === 'open_for_group';
+            const remaining = ent ? Math.max(0, ent.maxSessions - ent.consumedSessions) : video.maxAuthorizedViews;
             const isExhausted = ent && remaining <= 0;
 
             return (
@@ -259,7 +260,8 @@ export default function StudentVideosPage({ params }: { params: { centerSlug: st
                     <button
                       type="button"
                       onClick={() => {
-                        if (isUnlocked && !isExhausted) {
+                        if (isExhausted) return;
+                        if (isUnlocked) {
                           setActiveVideo(video);
                         } else {
                           setIsRedeemOpen(true);
@@ -358,12 +360,17 @@ export default function StudentVideosPage({ params }: { params: { centerSlug: st
                 centerSlug={centerSlug}
                 studentName={currentUser.fullName}
                 studentCode={currentUser.id}
-                remainingSessions={currentEntitlement ? Math.max(0, currentEntitlement.maxSessions - currentEntitlement.consumedSessions) : 3}
-                maxSessions={currentEntitlement ? currentEntitlement.maxSessions : 3}
+                remainingSessions={currentEntitlement ? Math.max(0, currentEntitlement.maxSessions - currentEntitlement.consumedSessions) : activeVideo.maxAuthorizedViews}
+                maxSessions={currentEntitlement ? currentEntitlement.maxSessions : activeVideo.maxAuthorizedViews}
                 onSessionCounted={(consumed, remaining) => {
                   setEntitlements((prev) => {
                     const existing = prev[activeVideo.id];
-                    if (!existing) return prev;
+                    if (!existing) return { ...prev, [activeVideo.id]: {
+                      id: currentUser.id + '_' + activeVideo.id, videoId: activeVideo.id,
+                      studentId: currentUser.id, tenantId: tenant.id, isActive: true,
+                      grantedAt: new Date().toISOString(), consumedSessions: consumed,
+                      maxSessions: consumed + remaining,
+                    } };
                     return {
                       ...prev,
                       [activeVideo.id]: {
