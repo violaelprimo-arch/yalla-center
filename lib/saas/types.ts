@@ -154,6 +154,22 @@ export interface WebsiteTestimonialItem {
   quote: string;
   rating: number;
   avatarUrl?: string;
+  approvedForPublish?: boolean;
+}
+
+export interface WebsiteMarketingStats {
+  studentCapacityLabel: string;
+  studentCapacityCaption: string;
+  barcodeSpeedLabel: string;
+  barcodeSpeedCaption: string;
+  settlementAccuracyLabel: string;
+  settlementAccuracyCaption: string;
+  uptimeLabel: string;
+  uptimeCaption: string;
+  demoActiveStudentsCount: number;
+  demoAttendanceRate: number;
+  partnerCentersSummary: string;
+  isDemoStats: boolean;
 }
 
 export interface WebsitePollOption {
@@ -194,6 +210,7 @@ export interface WebsiteConfig {
   sections: WebsiteSection[];
   announcementBar: WebsiteAnnouncementBar;
   specialOffer: WebsiteSpecialOffer;
+  marketingStats?: WebsiteMarketingStats;
   faqs: WebsiteFaqItem[];
   testimonials: WebsiteTestimonialItem[];
   activePoll?: WebsitePoll;

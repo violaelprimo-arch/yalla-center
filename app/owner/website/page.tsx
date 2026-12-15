@@ -33,39 +33,102 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { RTLIcon } from '@/components/ui/rtl-icon';
-import { SaasPlatformService } from '@/lib/saas/service';
+import { SaasPlatformService, INITIAL_WEBSITE_CONFIG } from '@/lib/saas/service';
+import { useFirebaseAuthSession } from '@/lib/firebase/client';
 import { WebsiteConfig, WebsiteSection } from '@/lib/saas/types';
 
 export default function OwnerWebsiteBuilderPage() {
+  const auth = useFirebaseAuthSession();
   const [draft, setDraft] = useState<WebsiteConfig>(SaasPlatformService.getWebsiteDraft());
   const [published, setPublished] = useState<WebsiteConfig>(SaasPlatformService.getWebsitePublished());
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'sections' | 'announcements' | 'offers' | 'faqs' | 'testimonials' | 'poll'>('sections');
+  const [saving, setSaving] = useState(false);
+  const [activeTab, setActiveTab] = useState<'sections' | 'stats' | 'announcements' | 'offers' | 'faqs' | 'testimonials' | 'poll'>('sections');
   const [expandedSectionId, setExpandedSectionId] = useState<string | null>('hero');
 
-  const reloadData = () => {
+  const reloadData = async () => {
     setDraft(SaasPlatformService.getWebsiteDraft());
     setPublished(SaasPlatformService.getWebsitePublished());
+    if (!auth.idToken) return;
+    try {
+      const res = await fetch('/api/owner/website', {
+        headers: { Authorization: `Bearer ${auth.idToken}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { draft?: WebsiteConfig; published?: WebsiteConfig };
+        if (data.draft) setDraft(data.draft);
+        if (data.published) setPublished(data.published);
+      }
+    } catch {
+      // Keep cached draft/published
+    }
   };
 
   useEffect(() => {
-    reloadData();
-  }, []);
+    void reloadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auth.idToken]);
 
   // Save Draft
-  const handleSaveDraft = () => {
-    const updated = SaasPlatformService.updateWebsiteDraft(draft);
-    setDraft(updated);
-    setStatusMessage('تم حفظ مسودة تعديلات الموقع بنجاح (لم يتم النشر للعامة بعد).');
+  const handleSaveDraft = async () => {
+    setSaving(true);
+    try {
+      const updatedLocal = SaasPlatformService.updateWebsiteDraft(draft);
+      setDraft(updatedLocal);
+      if (auth.idToken) {
+        const res = await fetch('/api/owner/website', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${auth.idToken}`,
+          },
+          body: JSON.stringify({ action: 'save_draft', config: draft }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { draft?: WebsiteConfig; message?: string };
+        if (!res.ok) throw new Error(data.message || 'تعذّر حفظ المسودة سحابيًا.');
+        if (data.draft) setDraft(data.draft);
+      }
+      setStatusMessage('تم حفظ مسودة تعديلات الموقع بنجاح في السحابة (لم يتم النشر للعامة بعد).');
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : 'تعذّر حفظ مسودة الموقع.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   // Publish to Live
-  const handlePublishLive = () => {
-    const pub = SaasPlatformService.publishWebsite('owner@yallacenter.com');
-    setPublished(pub);
-    setStatusMessage('🚀 تم نشر التعديلات مباشرة على الموقع التسويقي العام (Live).');
+  const handlePublishLive = async () => {
+    setSaving(true);
+    try {
+      SaasPlatformService.updateWebsiteDraft(draft);
+      const pubLocal = SaasPlatformService.publishWebsite(auth.user?.email || 'owner@yallacenter.com');
+      setPublished(pubLocal);
+      if (auth.idToken) {
+        const res = await fetch('/api/owner/website', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${auth.idToken}`,
+          },
+          body: JSON.stringify({ action: 'publish', config: draft }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          draft?: WebsiteConfig;
+          published?: WebsiteConfig;
+          message?: string;
+        };
+        if (!res.ok) throw new Error(data.message || 'تعذّر نشر التعديلات سحابيًا.');
+        if (data.draft) setDraft(data.draft);
+        if (data.published) setPublished(data.published);
+      }
+      setStatusMessage('تم نشر التعديلات مباشرة على الموقع التسويقي العام (Live) وحفظها سحابيًا.');
+    } catch (err) {
+      setStatusMessage(err instanceof Error ? err.message : 'تعذّر نشر التعديلات.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   // Reorder Sections
@@ -199,6 +262,7 @@ export default function OwnerWebsiteBuilderPage() {
       <div className="flex border-b border-border gap-2 overflow-x-auto text-xs font-bold pb-1">
         {[
           { id: 'sections', label: 'ترتيب وأقسام الموقع', icon: Sliders },
+          { id: 'stats', label: 'الأرقام التسويقية', icon: Sparkles },
           { id: 'announcements', label: 'شريط الإعلانات العاجل', icon: Tag },
           { id: 'offers', label: 'العروض الترويجية والخصومات', icon: Calendar },
           { id: 'faqs', label: 'الأسئلة الشائعة (FAQ)', icon: HelpCircle },
@@ -362,6 +426,91 @@ export default function OwnerWebsiteBuilderPage() {
             })}
           </div>
         </div>
+      )}
+
+      {activeTab === 'stats' && (
+        <Card className="border border-border shadow-soft-sm">
+          <CardHeader className="border-b border-border/60 py-3.5 px-5">
+            <CardTitle className="text-sm font-bold flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-brand-cyan-500" />
+              <span>إدارة الأرقام التسويقية والبيانات التوضيحية في الصفحة الرئيسية</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-5 space-y-4 text-xs">
+            {(() => {
+              const stats = {
+                ...INITIAL_WEBSITE_CONFIG.marketingStats!,
+                ...(draft.marketingStats || {}),
+              };
+              const updateStats = (patch: Partial<typeof stats>) =>
+                setDraft({ ...draft, marketingStats: { ...stats, ...patch } });
+
+              return (
+                <>
+                  <label className="flex items-center gap-2 font-bold text-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={stats.isDemoStats}
+                      onChange={(e) => updateStats({ isDemoStats: e.target.checked })}
+                      className="rounded border-border text-brand-cyan-500 focus:ring-brand-cyan-500"
+                    />
+                    <span>عرض شارة &quot;بيانات توضيحية&quot; على الأرقام التسويقية والتجريبية</span>
+                  </label>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="font-semibold">رقم السعة الطلابية (مثل 120K+)</label>
+                      <input
+                        type="text"
+                        value={stats.studentCapacityLabel}
+                        onChange={(e) => updateStats({ studentCapacityLabel: e.target.value })}
+                        className="w-full h-9 px-3 rounded-lg border border-border bg-background font-bold"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="font-semibold">نسبة الجاهزية السحابية (مثل 99.9%)</label>
+                      <input
+                        type="text"
+                        value={stats.uptimeLabel}
+                        onChange={(e) => updateStats({ uptimeLabel: e.target.value })}
+                        className="w-full h-9 px-3 rounded-lg border border-border bg-background font-bold"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="font-semibold">عدد الطلاب التوضيحي في بطاقة الهيرو (مثل 142)</label>
+                      <input
+                        type="number"
+                        value={stats.demoActiveStudentsCount}
+                        onChange={(e) => updateStats({ demoActiveStudentsCount: Number(e.target.value) || 0 })}
+                        className="w-full h-9 px-3 rounded-lg border border-border bg-background font-bold"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="font-semibold">نسبة التحصيل التوضيحية في بطاقة الهيرو (مثل 98.4)</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={stats.demoAttendanceRate}
+                        onChange={(e) => updateStats({ demoAttendanceRate: Number(e.target.value) || 0 })}
+                        className="w-full h-9 px-3 rounded-lg border border-border bg-background font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-semibold">وصف قسم المراكز المشتركة</label>
+                    <input
+                      type="text"
+                      value={stats.partnerCentersSummary}
+                      onChange={(e) => updateStats({ partnerCentersSummary: e.target.value })}
+                      className="w-full h-9 px-3 rounded-lg border border-border bg-background"
+                    />
+                  </div>
+                </>
+              );
+            })()}
+          </CardContent>
+        </Card>
       )}
 
       {/* ===================================================================== */}
@@ -640,6 +789,7 @@ export default function OwnerWebsiteBuilderPage() {
                   centerName: 'اسم السنتر',
                   quote: 'شهادة حقيقية عن سرعة التحضير ودقة الحسابات في المنصة.',
                   rating: 5,
+                  approvedForPublish: false,
                 };
                 setDraft({ ...draft, testimonials: [...draft.testimonials, newTestimonial] });
               }}
@@ -705,6 +855,20 @@ export default function OwnerWebsiteBuilderPage() {
                   }}
                   className="w-full p-2.5 rounded-lg border border-border bg-card text-xs"
                 />
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-foreground cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={test.approvedForPublish === true}
+                    onChange={(e) => {
+                      const testimonials = draft.testimonials.map((t) =>
+                        t.id === test.id ? { ...t, approvedForPublish: e.target.checked } : t
+                      );
+                      setDraft({ ...draft, testimonials });
+                    }}
+                    className="rounded border-border text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>تمت الموافقة على النشر</span>
+                </label>
               </div>
             ))}
           </CardContent>

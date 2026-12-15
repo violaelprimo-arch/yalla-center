@@ -61,6 +61,14 @@ export default function DynamicHomePage() {
   // Poll Voting State
   const [selectedPollOption, setSelectedPollOption] = useState<string | null>(null);
   const [hasVotedPoll, setHasVotedPoll] = useState(false);
+  const [votingPoll, setVotingPoll] = useState(false);
+  const [pollError, setPollError] = useState<string | null>(null);
+
+  // Anti-spam (Honeypot + Cloudflare Turnstile)
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [honeypot, setHoneypot] = useState('');
+  const [submittingLead, setSubmittingLead] = useState(false);
 
   // Active Public Form Tab
   const [activeFormTab, setActiveFormTab] = useState<'subscription' | 'demo' | 'complaint'>('subscription');
@@ -79,6 +87,7 @@ export default function DynamicHomePage() {
     notes: '',
   });
   const [subSuccess, setSubSuccess] = useState<string | null>(null);
+  const [subError, setSubError] = useState<string | null>(null);
 
   // Demo Form State
   const [demoForm, setDemoForm] = useState({
@@ -90,6 +99,7 @@ export default function DynamicHomePage() {
     notes: '',
   });
   const [demoSuccess, setDemoSuccess] = useState<string | null>(null);
+  const [demoError, setDemoError] = useState<string | null>(null);
 
   // Complaint Form State
   const [complaintForm, setComplaintForm] = useState({
@@ -101,24 +111,52 @@ export default function DynamicHomePage() {
     description: '',
   });
   const [complaintSuccess, setComplaintSuccess] = useState<string | null>(null);
+  const [complaintError, setComplaintError] = useState<string | null>(null);
 
-  // Load SaaS Data
+  // Load SaaS Data from Firestore-backed public API (with local fallback)
   useEffect(() => {
-    const published = SaasPlatformService.getWebsitePublished();
     const publicPlans = SaasPlatformService.getPlans(false);
     const allCenters = SaasPlatformService.getCenters();
-    const commSettings = SaasPlatformService.getCommunicationSettings();
-
-    setConfig(published);
     setPlans(publicPlans);
     setCenters(allCenters.filter((c) => c.showInPublicDirectory !== false));
-    setSettings(commSettings);
-
     if (publicPlans.length > 0 && !subForm.requestedPlanId) {
       setSubForm((prev) => ({ ...prev, requestedPlanId: publicPlans[0].id }));
     }
+
+    fetch('/api/public/website', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { config?: WebsiteConfig; settings?: PlatformCommunicationSettings; turnstileSiteKey?: string } | null) => {
+        if (data?.config && data?.settings) {
+          setConfig(data.config);
+          setSettings(data.settings);
+          if (data.turnstileSiteKey) setTurnstileSiteKey(data.turnstileSiteKey);
+          return;
+        }
+        setConfig(SaasPlatformService.getWebsitePublished());
+        setSettings(SaasPlatformService.getCommunicationSettings());
+      })
+      .catch(() => {
+        setConfig(SaasPlatformService.getWebsitePublished());
+        setSettings(SaasPlatformService.getCommunicationSettings());
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Load Cloudflare Turnstile script when configured
+  useEffect(() => {
+    if (!turnstileSiteKey || typeof window === 'undefined') return;
+    const win = window as unknown as {
+      ycOnTurnstile?: (token: string) => void;
+    };
+    win.ycOnTurnstile = (token: string) => setTurnstileToken(token);
+    if (document.getElementById('cf-turnstile-script')) return;
+    const script = document.createElement('script');
+    script.id = 'cf-turnstile-script';
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+    script.async = true;
+    script.defer = true;
+    document.head.appendChild(script);
+  }, [turnstileSiteKey]);
 
   if (!config) {
     return (
@@ -131,88 +169,182 @@ export default function DynamicHomePage() {
     );
   }
 
-  // Handle Poll Vote
-  const handleVote = () => {
-    if (!selectedPollOption) return;
-    const ok = SaasPlatformService.votePoll(selectedPollOption);
-    if (ok) {
+  const validateEgyptianMobileClient = (raw: string) => {
+    const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+    const normalized = raw
+      .trim()
+      .replace(/[٠-٩]/g, (ch) => String(arabicDigits.indexOf(ch)))
+      .replace(/[\s\-().+]/g, '');
+    return /^01[0125]\d{8}$/.test(normalized);
+  };
+
+  // Handle Poll Vote (Server-enforced 1 vote per visitor)
+  const handleVote = async () => {
+    if (!selectedPollOption || votingPoll || hasVotedPoll) return;
+    setVotingPoll(true);
+    setPollError(null);
+    try {
+      const res = await fetch('/api/public/poll/vote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          optionId: selectedPollOption,
+          pollId: config.activePoll?.id,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        poll?: WebsiteConfig['activePoll'];
+        message?: string;
+      };
+      if (!res.ok) {
+        if (res.status === 409) setHasVotedPoll(true);
+        setPollError(data.message || 'تعذّر تسجيل صوتك حاليًا.');
+        return;
+      }
       setHasVotedPoll(true);
-      setConfig(SaasPlatformService.getWebsitePublished());
+      if (data.poll) {
+        setConfig((prev) => (prev ? { ...prev, activePoll: data.poll } : prev));
+      }
+    } catch {
+      setPollError('تعذّر الاتصال بالخادم لتسجيل التصويت.');
+    } finally {
+      setVotingPoll(false);
     }
   };
 
   // Submit Subscription Request
-  const handleSubmitSubscription = (e: React.FormEvent) => {
+  const handleSubmitSubscription = async (e: React.FormEvent) => {
     e.preventDefault();
-    const planName = plans.find((p) => p.id === subForm.requestedPlanId)?.nameAr || '';
-    const req = SaasPlatformService.submitCustomerRequest({
-      type: 'subscription',
-      centerName: subForm.centerName,
-      contactPerson: subForm.contactPerson,
-      phone: subForm.phone,
-      email: subForm.email,
-      governorate: subForm.governorate,
-      branchCount: Number(subForm.branchCount) || 1,
-      approxStudentsCount: Number(subForm.approxStudentsCount) || 100,
-      requestedPlanId: subForm.requestedPlanId,
-      requestedPlanName: planName,
-      preferredContactMethod: subForm.preferredContactMethod,
-      notes: subForm.notes,
-    });
-    setSubSuccess(`تم استلام طلبك بنجاح برقم مرجعي (#${req.id}). سيتواصل معك فريق الدعم قريباً.`);
-    setSubForm({
-      centerName: '',
-      contactPerson: '',
-      phone: '',
-      email: '',
-      governorate: 'القاهرة',
-      branchCount: 1,
-      approxStudentsCount: 300,
-      requestedPlanId: plans[0]?.id || '',
-      preferredContactMethod: 'phone',
-      notes: '',
-    });
+    setSubSuccess(null);
+    setSubError(null);
+    if (!validateEgyptianMobileClient(subForm.phone)) {
+      setSubError('يرجى إدخال رقم هاتف مصري صحيح مكون من 11 رقمًا (يبدأ بـ 010 أو 011 أو 012 أو 015).');
+      return;
+    }
+    setSubmittingLead(true);
+    try {
+      const planName = plans.find((p) => p.id === subForm.requestedPlanId)?.nameAr || '';
+      const res = await fetch('/api/public/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'subscription',
+          ...subForm,
+          branchCount: Number(subForm.branchCount) || 1,
+          approxStudentsCount: Number(subForm.approxStudentsCount) || 100,
+          requestedPlanName: planName,
+          website_url: honeypot,
+          turnstileToken,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; id?: string; message?: string };
+      if (!res.ok) {
+        setSubError(data.message || 'تعذّر إرسال الطلب، يرجى مراجعة البيانات.');
+        return;
+      }
+      setSubSuccess(data.message || 'تم استلام طلب الاشتراك بنجاح.');
+      setSubForm({
+        centerName: '',
+        contactPerson: '',
+        phone: '',
+        email: '',
+        governorate: 'القاهرة',
+        branchCount: 1,
+        approxStudentsCount: 300,
+        requestedPlanId: plans[0]?.id || '',
+        preferredContactMethod: 'phone',
+        notes: '',
+      });
+    } catch {
+      setSubError('تعذّر الاتصال بالخادم، يرجى المحاولة مرة أخرى.');
+    } finally {
+      setSubmittingLead(false);
+    }
   };
 
   // Submit Demo Request
-  const handleSubmitDemo = (e: React.FormEvent) => {
+  const handleSubmitDemo = async (e: React.FormEvent) => {
     e.preventDefault();
-    const req = SaasPlatformService.submitCustomerRequest({
-      type: 'demo',
-      centerName: demoForm.centerName,
-      contactPerson: demoForm.contactPerson,
-      phone: demoForm.phone,
-      email: demoForm.email,
-      governorate: 'القاهرة',
-      branchCount: 1,
-      approxStudentsCount: 100,
-      preferredContactMethod: 'phone',
-      notes: `تاريخ العرض المفضل: ${demoForm.preferredDate}. ملاحظات: ${demoForm.notes}`,
-    });
-    setDemoSuccess(`تم حجز موعد العرض التوضيحي برقم (#${req.id}). سيتم تأكيد الموعد هاتفياً.`);
-    setDemoForm({
-      centerName: '',
-      contactPerson: '',
-      phone: '',
-      email: '',
-      preferredDate: '',
-      notes: '',
-    });
+    setDemoSuccess(null);
+    setDemoError(null);
+    if (!validateEgyptianMobileClient(demoForm.phone)) {
+      setDemoError('يرجى إدخال رقم هاتف مصري صحيح مكون من 11 رقمًا (يبدأ بـ 010 أو 011 أو 012 أو 015).');
+      return;
+    }
+    setSubmittingLead(true);
+    try {
+      const res = await fetch('/api/public/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'demo',
+          ...demoForm,
+          website_url: honeypot,
+          turnstileToken,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string };
+      if (!res.ok) {
+        setDemoError(data.message || 'تعذّر حجز العرض التوضيحي.');
+        return;
+      }
+      setDemoSuccess(data.message || 'تم حجز موعد العرض التوضيحي بنجاح.');
+      setDemoForm({
+        centerName: '',
+        contactPerson: '',
+        phone: '',
+        email: '',
+        preferredDate: '',
+        notes: '',
+      });
+    } catch {
+      setDemoError('تعذّر الاتصال بالخادم، يرجى المحاولة مرة أخرى.');
+    } finally {
+      setSubmittingLead(false);
+    }
   };
 
   // Submit Complaint
-  const handleSubmitComplaint = (e: React.FormEvent) => {
+  const handleSubmitComplaint = async (e: React.FormEvent) => {
     e.preventDefault();
-    const comp = SaasPlatformService.submitComplaint(complaintForm);
-    setComplaintSuccess(`تم تسجيل رسالتك في صندوق المنصة برقم (#${comp.id}). نشكر اهتمامك وحرصك على التطوير.`);
-    setComplaintForm({
-      senderName: '',
-      email: '',
-      phone: '',
-      centerName: '',
-      subject: '',
-      description: '',
-    });
+    setComplaintSuccess(null);
+    setComplaintError(null);
+    if (!validateEgyptianMobileClient(complaintForm.phone)) {
+      setComplaintError('يرجى إدخال رقم هاتف مصري صحيح مكون من 11 رقمًا (يبدأ بـ 010 أو 011 أو 012 أو 015).');
+      return;
+    }
+    setSubmittingLead(true);
+    try {
+      const res = await fetch('/api/public/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'complaint',
+          ...complaintForm,
+          website_url: honeypot,
+          turnstileToken,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string };
+      if (!res.ok) {
+        setComplaintError(data.message || 'تعذّر إرسال الرسالة.');
+        return;
+      }
+      setComplaintSuccess(data.message || 'تم تسجيل رسالتك في صندوق المنصة بنجاح.');
+      setComplaintForm({
+        senderName: '',
+        email: '',
+        phone: '',
+        centerName: '',
+        subject: '',
+        description: '',
+      });
+    } catch {
+      setComplaintError('تعذّر الاتصال بالخادم، يرجى المحاولة مرة أخرى.');
+    } finally {
+      setSubmittingLead(false);
+    }
   };
 
   const heroSection = config.sections.find((s) => s.id === 'hero' && s.enabled);
@@ -275,11 +407,11 @@ export default function DynamicHomePage() {
               تسجيل الدخول
             </Link>
             <Link
-              href="/owner"
+              href="/login"
               className="hidden sm:inline-flex px-3.5 py-1.5 rounded-xl bg-purple-600/10 hover:bg-purple-600/20 text-purple-700 dark:text-purple-300 border border-purple-500/30 font-bold text-xs items-center gap-1.5 transition-colors"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>بوابة المالك</span>
+              <span>دخول البوابات</span>
             </Link>
             <a
               href="#contact-forms"
@@ -298,74 +430,98 @@ export default function DynamicHomePage() {
             const el = document.getElementById('showcase');
             if (el) el.scrollIntoView({ behavior: 'smooth' });
           }}
-          secondaryCtaHref={centers[0] ? `/center/${centers[0].slug}` : '/login'}
-          secondaryCtaLabel={centers[0] ? `الدخول إلى ${centers[0].nameAr}` : 'دخول السناتر'}
+          secondaryCtaHref="/login"
+          secondaryCtaLabel="بوابة تسجيل الدخول الموحدة"
+          demoActiveStudentsCount={config.marketingStats?.demoActiveStudentsCount ?? 142}
+          demoAttendanceRate={config.marketingStats?.demoAttendanceRate ?? 98.4}
+          isDemoStats={config.marketingStats?.isDemoStats ?? true}
         />
       </div>
 
-      {/* Scroll-Animated Operational Trust KPIs */}
-      {heroSection && (
-        <motion.section
-          initial={{ opacity: 0, y: 16 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
-          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-          className="pb-12 px-4 sm:px-6 max-w-7xl mx-auto w-full"
-        >
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 w-full">
-            <div className="p-4 rounded-2xl bg-card border border-border/80 text-center shadow-soft-sm hover:border-brand-cyan-500/40 transition-colors">
-              <p className="text-2xl sm:text-3xl font-black text-cyan-500 tabular-nums">120K+</p>
-              <p className="text-xs text-muted-foreground font-semibold mt-1">سعة طلابية مدعومة سحابياً</p>
+      {/* Scroll-Animated Operational Trust KPIs (Managed via Owner CMS) */}
+      {heroSection && (() => {
+        const stats = config.marketingStats;
+        const isDemo = stats?.isDemoStats ?? true;
+        return (
+          <motion.section
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+            className="pb-12 px-4 sm:px-6 max-w-7xl mx-auto w-full space-y-2"
+          >
+            {isDemo && (
+              <div className="flex justify-end">
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                  بيانات توضيحية
+                </span>
+              </div>
+            )}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 w-full">
+              <div className="p-4 rounded-2xl bg-card border border-border/80 text-center shadow-soft-sm hover:border-brand-cyan-500/40 transition-colors">
+                <p className="text-2xl sm:text-3xl font-black text-cyan-500 tabular-nums">{stats?.studentCapacityLabel || '120K+'}</p>
+                <p className="text-xs text-muted-foreground font-semibold mt-1">{stats?.studentCapacityCaption || 'سعة طلابية مدعومة سحابياً'}</p>
+              </div>
+              <div className="p-4 rounded-2xl bg-card border border-border/80 text-center shadow-soft-sm hover:border-blue-500/40 transition-colors">
+                <p className="text-2xl sm:text-3xl font-black text-blue-500 tabular-nums">{stats?.barcodeSpeedLabel || '< 300ms'}</p>
+                <p className="text-xs text-muted-foreground font-semibold mt-1">{stats?.barcodeSpeedCaption || 'زمن استجابة مسح الباركود'}</p>
+              </div>
+              <div className="p-4 rounded-2xl bg-card border border-border/80 text-center shadow-soft-sm hover:border-purple-500/40 transition-colors">
+                <p className="text-2xl sm:text-3xl font-black text-purple-500 tabular-nums">{stats?.settlementAccuracyLabel || '100%'}</p>
+                <p className="text-xs text-muted-foreground font-semibold mt-1">{stats?.settlementAccuracyCaption || 'دقة تسويات المعلمين'}</p>
+              </div>
+              <div className="p-4 rounded-2xl bg-card border border-border/80 text-center shadow-soft-sm hover:border-emerald-500/40 transition-colors">
+                <p className="text-2xl sm:text-3xl font-black text-emerald-500 tabular-nums">{stats?.uptimeLabel || '99.9%'}</p>
+                <p className="text-xs text-muted-foreground font-semibold mt-1">{stats?.uptimeCaption || 'جاهزية سحابية Cloudflare'}</p>
+              </div>
             </div>
-            <div className="p-4 rounded-2xl bg-card border border-border/80 text-center shadow-soft-sm hover:border-blue-500/40 transition-colors">
-              <p className="text-2xl sm:text-3xl font-black text-blue-500 tabular-nums">&lt; 300ms</p>
-              <p className="text-xs text-muted-foreground font-semibold mt-1">زمن استجابة مسح الباركود</p>
-            </div>
-            <div className="p-4 rounded-2xl bg-card border border-border/80 text-center shadow-soft-sm hover:border-purple-500/40 transition-colors">
-              <p className="text-2xl sm:text-3xl font-black text-purple-500 tabular-nums">100%</p>
-              <p className="text-xs text-muted-foreground font-semibold mt-1">دقة تسويات المعلمين</p>
-            </div>
-            <div className="p-4 rounded-2xl bg-card border border-border/80 text-center shadow-soft-sm hover:border-emerald-500/40 transition-colors">
-              <p className="text-2xl sm:text-3xl font-black text-emerald-500 tabular-nums">99.9%</p>
-              <p className="text-xs text-muted-foreground font-semibold mt-1">جاهزية سحابية Cloudflare</p>
-            </div>
-          </div>
-        </motion.section>
-      )}
+          </motion.section>
+        );
+      })()}
 
       {/* Interactive Feature Showcase for Center, Teacher, Student, and Parent Portals */}
       <PortalShowcase />
 
-      {/* Special Offer Card */}
-      {config.specialOffer?.enabled && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 w-full mb-16">
-          <div className="relative overflow-hidden p-6 sm:p-8 rounded-3xl bg-gradient-to-l from-indigo-900/40 via-purple-900/30 to-card border border-purple-500/30 shadow-soft-lg flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="px-3 py-1 rounded-full bg-purple-500/20 text-purple-300 font-bold text-xs border border-purple-500/40">
-                  {config.specialOffer.titleAr}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  صالح حتى {config.specialOffer.endDate}
-                </span>
+      {/* Special Offer Card (auto-hides after endDate) */}
+      {(() => {
+        const todayYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+        const offer = config.specialOffer;
+        const isOfferValid = Boolean(
+          offer?.enabled &&
+            (!offer.startDate || offer.startDate <= todayYmd) &&
+            (!offer.endDate || offer.endDate >= todayYmd)
+        );
+        if (!isOfferValid || !offer) return null;
+        return (
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 w-full mb-16">
+            <div className="relative overflow-hidden p-6 sm:p-8 rounded-3xl bg-gradient-to-l from-indigo-900/40 via-purple-900/30 to-card border border-purple-500/30 shadow-soft-lg flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className="px-3 py-1 rounded-full bg-purple-500/20 text-purple-300 font-bold text-xs border border-purple-500/40">
+                    {offer.titleAr}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    صالح حتى {offer.endDate}
+                  </span>
+                </div>
+                <h2 className="text-xl sm:text-2xl font-black text-foreground">
+                  {offer.discountAr}
+                </h2>
+                <p className="text-xs sm:text-sm text-muted-foreground max-w-xl">
+                  {offer.descriptionAr}
+                </p>
               </div>
-              <h2 className="text-xl sm:text-2xl font-black text-foreground">
-                {config.specialOffer.discountAr}
-              </h2>
-              <p className="text-xs sm:text-sm text-muted-foreground max-w-xl">
-                {config.specialOffer.descriptionAr}
-              </p>
+              <a
+                href={offer.ctaLink || '#contact-forms'}
+                className="px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow-soft-md transition-all self-start md:self-center shrink-0 flex items-center gap-2"
+              >
+                <span>{offer.ctaLabelAr}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </a>
             </div>
-            <a
-              href={config.specialOffer.ctaLink || '#contact-forms'}
-              className="px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow-soft-md transition-all self-start md:self-center shrink-0 flex items-center gap-2"
-            >
-              <span>{config.specialOffer.ctaLabelAr}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </a>
-          </div>
-        </section>
-      )}
+          </section>
+        );
+      })()}
 
       {/* Features Grid Section */}
       {featuresSection && (
@@ -424,7 +580,7 @@ export default function DynamicHomePage() {
               <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
                 <Layers className="w-5 h-5" />
               </div>
-              <h3 className="text-base font-bold text-foreground">7 بوابات مخصصة للأدوار</h3>
+              <h3 className="text-base font-bold text-foreground">8 بوابات مخصصة للأدوار</h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
                 بوابات مستقلة لمالك المنصة، مدير السنتر، مدير الفرع، المحاسب، موظف الاستقبال، المعلم، وبوابات الطلاب وأولياء الأمور.
               </p>
@@ -585,7 +741,7 @@ export default function DynamicHomePage() {
               {partnersSection.titleAr}
             </h2>
             <p className="text-xs sm:text-sm text-muted-foreground">
-              {partnersSection.subtitleAr}
+              {config.marketingStats?.partnerCentersSummary || partnersSection.subtitleAr}
             </p>
           </div>
 
@@ -628,7 +784,7 @@ export default function DynamicHomePage() {
                     سنتر مفعل سحابياً
                   </span>
                   <Link
-                    href={`/center/${c.slug}`}
+                    href="/login"
                     className="text-xs font-bold text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1"
                   >
                     <span>دخول السنتر</span>
@@ -639,22 +795,25 @@ export default function DynamicHomePage() {
             ))}
           </div>
         </section>
-      )}
+        )}
 
-      {/* Testimonials */}
-      {testimonialsSection && config.testimonials?.length > 0 && (
-        <section id="testimonials" className="py-16 px-4 sm:px-6 max-w-7xl mx-auto w-full border-t border-border/60">
-          <div className="text-center max-w-3xl mx-auto mb-10">
-            <h2 className="text-2xl sm:text-3xl font-black text-foreground mb-3">
-              {testimonialsSection.titleAr}
-            </h2>
-            <p className="text-xs sm:text-sm text-muted-foreground">
-              {testimonialsSection.subtitleAr}
-            </p>
-          </div>
+      {/* Testimonials (Approved Only) */}
+      {testimonialsSection &&
+        (config.testimonials || []).some((t) => t.approvedForPublish === true) && (
+          <section id="testimonials" className="py-16 px-4 sm:px-6 max-w-7xl mx-auto w-full border-t border-border/60">
+            <div className="text-center max-w-3xl mx-auto mb-10">
+              <h2 className="text-2xl sm:text-3xl font-black text-foreground mb-3">
+                {testimonialsSection.titleAr}
+              </h2>
+              <p className="text-xs sm:text-sm text-muted-foreground">
+                {testimonialsSection.subtitleAr}
+              </p>
+            </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {config.testimonials.map((t) => (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {config.testimonials
+                .filter((t) => t.approvedForPublish === true)
+                .map((t) => (
               <div
                 key={t.id}
                 className="p-6 rounded-2xl bg-card border border-border shadow-soft-sm flex flex-col justify-between space-y-4"
@@ -677,7 +836,7 @@ export default function DynamicHomePage() {
             ))}
           </div>
         </section>
-      )}
+        )}
 
       {/* Interactive Poll Section */}
       {pollsSection && config.activePoll?.isActive && (
@@ -744,10 +903,10 @@ export default function DynamicHomePage() {
               <Button
                 type="button"
                 onClick={handleVote}
-                disabled={!selectedPollOption || hasVotedPoll}
+                disabled={!selectedPollOption || hasVotedPoll || votingPoll}
                 className="px-6 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs"
               >
-                {hasVotedPoll ? '✓ تم تسجيل صوتك' : 'تصويت الآن'}
+                {votingPoll ? 'جارٍ تسجيل الصوت...' : hasVotedPoll ? '✓ تم تسجيل صوتك' : 'تصويت الآن'}
               </Button>
               {hasVotedPoll && (
                 <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold">
@@ -755,6 +914,11 @@ export default function DynamicHomePage() {
                 </span>
               )}
             </div>
+            {pollError && (
+              <p role="alert" className="text-xs font-bold text-rose-500">
+                {pollError}
+              </p>
+            )}
           </div>
         </section>
       )}
@@ -840,10 +1004,27 @@ export default function DynamicHomePage() {
             {/* 1. Subscription Form */}
             {activeFormTab === 'subscription' && (
               <form onSubmit={handleSubmitSubscription} className="space-y-4">
+                {/* Honeypot anti-bot field */}
+                <input
+                  type="text"
+                  name="website_url"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                  tabIndex={-1}
+                  autoComplete="off"
+                  aria-hidden="true"
+                  className="hidden"
+                />
                 {subSuccess && (
                   <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>{subSuccess}</span>
+                  </div>
+                )}
+                {subError && (
+                  <div role="alert" className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center gap-2">
+                    <BadgeAlert className="w-4 h-4 shrink-0" />
+                    <span>{subError}</span>
                   </div>
                 )}
 
@@ -957,12 +1138,21 @@ export default function DynamicHomePage() {
                   />
                 </div>
 
+                {turnstileSiteKey && (
+                  <div
+                    className="cf-turnstile"
+                    data-sitekey={turnstileSiteKey}
+                    data-callback="ycOnTurnstile"
+                  />
+                )}
+
                 <Button
                   type="submit"
+                  disabled={submittingLead}
                   className="w-full sm:w-auto px-8 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs shadow-soft-sm flex items-center justify-center gap-2"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>إرسال طلب الاشتراك السحابي</span>
+                  <span>{submittingLead ? 'جارٍ الإرسال...' : 'إرسال طلب الاشتراك السحابي'}</span>
                 </Button>
               </form>
             )}
@@ -970,10 +1160,26 @@ export default function DynamicHomePage() {
             {/* 2. Demo Booking Form */}
             {activeFormTab === 'demo' && (
               <form onSubmit={handleSubmitDemo} className="space-y-4">
+                <input
+                  type="text"
+                  name="website_url"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                  tabIndex={-1}
+                  autoComplete="off"
+                  aria-hidden="true"
+                  className="hidden"
+                />
                 {demoSuccess && (
                   <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>{demoSuccess}</span>
+                  </div>
+                )}
+                {demoError && (
+                  <div role="alert" className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center gap-2">
+                    <BadgeAlert className="w-4 h-4 shrink-0" />
+                    <span>{demoError}</span>
                   </div>
                 )}
 
@@ -1052,10 +1258,11 @@ export default function DynamicHomePage() {
 
                 <Button
                   type="submit"
+                  disabled={submittingLead}
                   className="w-full sm:w-auto px-8 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs shadow-soft-sm flex items-center justify-center gap-2"
                 >
                   <Calendar className="w-3.5 h-3.5" />
-                  <span>تأكيد حجز العرض التوضيحي الحي</span>
+                  <span>{submittingLead ? 'جارٍ الإرسال...' : 'تأكيد حجز العرض التوضيحي الحي'}</span>
                 </Button>
               </form>
             )}
@@ -1063,10 +1270,26 @@ export default function DynamicHomePage() {
             {/* 3. Complaints & Suggestions Box */}
             {activeFormTab === 'complaint' && (
               <form onSubmit={handleSubmitComplaint} className="space-y-4">
+                <input
+                  type="text"
+                  name="website_url"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                  tabIndex={-1}
+                  autoComplete="off"
+                  aria-hidden="true"
+                  className="hidden"
+                />
                 {complaintSuccess && (
                   <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>{complaintSuccess}</span>
+                  </div>
+                )}
+                {complaintError && (
+                  <div role="alert" className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center gap-2">
+                    <BadgeAlert className="w-4 h-4 shrink-0" />
+                    <span>{complaintError}</span>
                   </div>
                 )}
 
@@ -1177,10 +1400,10 @@ export default function DynamicHomePage() {
 
           <div className="space-y-2">
             <p className="font-bold text-white text-sm mb-3">بوابات الدخول</p>
-            <p><Link href="/owner" className="hover:text-cyan-400 transition-colors flex items-center gap-1"><ShieldCheck className="w-3 h-3 text-purple-400" /> بوابة المالك</Link></p>
-            <p><Link href="/center/elmaher" className="hover:text-cyan-400 transition-colors flex items-center gap-1"><Building2 className="w-3 h-3 text-cyan-400" /> سنتر الماهر</Link></p>
-            <p><Link href="/center/elmaher/student-portal" className="hover:text-cyan-400 transition-colors flex items-center gap-1"><GraduationCap className="w-3 h-3 text-emerald-400" /> بوابة الطالب</Link></p>
-            <p><Link href="/teacher/elmaher" className="hover:text-cyan-400 transition-colors flex items-center gap-1"><Briefcase className="w-3 h-3 text-blue-400" /> بوابة المعلم</Link></p>
+            <p><Link href="/login" className="hover:text-cyan-400 transition-colors flex items-center gap-1"><ShieldCheck className="w-3 h-3 text-purple-400" /> بوابة تسجيل الدخول الموحدة</Link></p>
+            <p><Link href="/login" className="hover:text-cyan-400 transition-colors flex items-center gap-1"><Building2 className="w-3 h-3 text-cyan-400" /> بوابة السناتر والإدارة</Link></p>
+            <p><Link href="/login" className="hover:text-cyan-400 transition-colors flex items-center gap-1"><GraduationCap className="w-3 h-3 text-emerald-400" /> بوابة الطلاب وأولياء الأمور</Link></p>
+            <p><Link href="/login" className="hover:text-cyan-400 transition-colors flex items-center gap-1"><Briefcase className="w-3 h-3 text-blue-400" /> بوابة المعلمين</Link></p>
           </div>
 
           <div className="space-y-2.5">

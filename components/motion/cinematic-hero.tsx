@@ -29,6 +29,9 @@ export interface CinematicHeroProps {
   onCtaClick?: () => void;
   secondaryCtaHref?: string;
   secondaryCtaLabel?: string;
+  demoActiveStudentsCount?: number;
+  demoAttendanceRate?: number;
+  isDemoStats?: boolean;
 }
 
 export function CinematicHero({
@@ -36,6 +39,9 @@ export function CinematicHero({
   onCtaClick,
   secondaryCtaHref,
   secondaryCtaLabel,
+  demoActiveStudentsCount = 142,
+  demoAttendanceRate = 98.4,
+  isDemoStats = true,
 }: CinematicHeroProps) {
   const { options } = useMotionTheme();
   const isReduced = options.reducedMotion;
@@ -169,17 +175,19 @@ export function CinematicHero({
                 <span className="w-2.5 h-2.5 rounded-full bg-cyan-400" />
                 <span>لوحة متابعة السنتر</span>
               </div>
-              <span className="text-[10px] text-emerald-400 font-mono">متصل مباشر</span>
+              <span className="text-[10px] text-amber-300 font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30">
+                {isDemoStats ? 'بيانات توضيحية' : 'إحصائيات مباشرة'}
+              </span>
             </div>
 
             <div className="space-y-2.5 mt-3">
               <div className="flex items-center justify-between p-2 rounded-lg bg-slate-800/70 border border-slate-700/60 text-xs">
                 <span className="text-slate-400">حضور الطلاب اليوم</span>
-                <span className="font-bold text-white font-mono">142 طالب</span>
+                <span className="font-bold text-white font-mono">{demoActiveStudentsCount} طالب</span>
               </div>
               <div className="flex items-center justify-between p-2 rounded-lg bg-slate-800/70 border border-slate-700/60 text-xs">
                 <span className="text-slate-400">نسبة التحصيل المالي</span>
-                <span className="font-bold text-emerald-400 font-mono">98.4%</span>
+                <span className="font-bold text-emerald-400 font-mono">{demoAttendanceRate}%</span>
               </div>
             </div>
           </motion.div>

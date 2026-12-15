@@ -32,6 +32,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { RTLIcon } from '@/components/ui/rtl-icon';
 import { SaasPlatformService } from '@/lib/saas/service';
+import { useFirebaseAuthSession } from '@/lib/firebase/client';
 import {
   CentralAiConfig,
   PlatformCommunicationSettings,
@@ -40,6 +41,7 @@ import {
 } from '@/lib/saas/types';
 
 export default function OwnerSettingsPage() {
+  const auth = useFirebaseAuthSession();
   const [commSettings, setCommSettings] = useState<PlatformCommunicationSettings>(
     SaasPlatformService.getCommunicationSettings()
   );
@@ -66,19 +68,52 @@ export default function OwnerSettingsPage() {
   // Input for new API Key (Never exposes existing secret)
   const [newApiKeyInput, setNewApiKeyInput] = useState('');
 
-  const reloadData = () => {
+  const reloadData = async () => {
     setCommSettings(SaasPlatformService.getCommunicationSettings());
     setAiConfig(SaasPlatformService.getCentralAiConfig());
     setCenters(SaasPlatformService.getCenters());
     setAiLedger(SaasPlatformService.getAiLedger());
+    if (!auth.idToken) return;
+    try {
+      const res = await fetch('/api/owner/settings', {
+        headers: { Authorization: `Bearer ${auth.idToken}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { settings?: PlatformCommunicationSettings };
+        if (data.settings) setCommSettings(data.settings);
+      }
+    } catch {
+      // Keep local fallback
+    }
   };
 
   useEffect(() => {
-    reloadData();
-  }, []);
+    void reloadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auth.idToken]);
 
-  const handleSaveCommSettings = () => {
+  const handleSaveCommSettings = async () => {
     SaasPlatformService.updateCommunicationSettings(commSettings);
+    if (auth.idToken) {
+      try {
+        const res = await fetch('/api/owner/settings', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${auth.idToken}`,
+          },
+          body: JSON.stringify({ settings: commSettings }),
+        });
+        if (!res.ok) {
+          const errData = (await res.json().catch(() => ({}))) as { message?: string };
+          setStatusMessage(errData.message || 'تعذّر حفظ إعدادات التواصل سحابيًا.');
+          return;
+        }
+      } catch {
+        setStatusMessage('تعذّر الاتصال بالخادم لحفظ إعدادات التواصل.');
+        return;
+      }
+    }
     setStatusMessage('تم حفظ وتحديث إعدادات التواصل العامة للمنصة بنجاح.');
   };
 

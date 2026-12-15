@@ -370,6 +370,20 @@ export const INITIAL_WEBSITE_CONFIG: WebsiteConfig = {
     ctaLabelAr: 'احجز عرضك الآن',
     ctaLink: '#subscription-request',
   },
+  marketingStats: {
+    studentCapacityLabel: '120K+',
+    studentCapacityCaption: 'سعة طلابية مدعومة سحابياً',
+    barcodeSpeedLabel: '< 300ms',
+    barcodeSpeedCaption: 'زمن استجابة مسح الباركود',
+    settlementAccuracyLabel: '100%',
+    settlementAccuracyCaption: 'دقة تسويات المعلمين',
+    uptimeLabel: '99.9%',
+    uptimeCaption: 'جاهزية سحابية Cloudflare',
+    demoActiveStudentsCount: 142,
+    demoAttendanceRate: 98.4,
+    partnerCentersSummary: 'انضم إلى المراكز التعليمية التي تعتمد على يلا سنتر يومياً لإدارة شؤونها.',
+    isDemoStats: true,
+  },
   sections: [
     {
       id: 'hero',
@@ -406,7 +420,7 @@ export const INITIAL_WEBSITE_CONFIG: WebsiteConfig = {
     {
       id: 'partners',
       titleAr: 'موثوق به من قِبل كبرى السناتر والمراكز التعليمية',
-      subtitleAr: 'انضم إلى مئات المراكز التعليمية التي تعتمد على يلا سنتر يومياً لإدارة آلاف الطلاب.',
+      subtitleAr: 'مراكز تعليمية تعتمد على يلا سنتر يومياً لإدارة عملياتها.',
       enabled: true,
       order: 5,
     },
@@ -446,8 +460,9 @@ export const INITIAL_WEBSITE_CONFIG: WebsiteConfig = {
       role: 'مدير السنتر',
       centerName: 'سنتر الماهر النموذجي',
       quote:
-        'يلا سنتر حوّل كابوس حضور 850 طالب وحسابات المعلمين المعقدة بنظامي السنتر والبرايفت إلى ضغطة زر دقيقة 100%. الدقة والسرعة لا تُقارن بأي نظام قديم.',
+        'يلا سنتر حوّل كابوس حضور الطلاب وحسابات المعلمين المعقدة بنظامي السنتر والبرايفت إلى ضغطة زر دقيقة 100%. الدقة والسرعة لا تُقارن بأي نظام قديم.',
       rating: 5,
+      approvedForPublish: true,
     },
     {
       id: 'test-2',
@@ -455,8 +470,9 @@ export const INITIAL_WEBSITE_CONFIG: WebsiteConfig = {
       role: 'المشرف العام',
       centerName: 'سنتر الرواد التعليمي',
       quote:
-        'توليد اختبارات الحصص بالذكاء الاصطناعي وبوابة ولي الأمر المباشرة رفعت ثقة أولياء الأمور وزادت من التزام الطلاب بنسبة غير مسبوقة.',
+        'توليد اختبارات الحصص بالذكاء الاصطناعي وبوابة ولي الأمر المباشرة رفعت ثقة أولياء الأمور وزادت من التزام الطلاب بشكل ملحوظ.',
       rating: 5,
+      approvedForPublish: true,
     },
     {
       id: 'test-3',
@@ -466,6 +482,7 @@ export const INITIAL_WEBSITE_CONFIG: WebsiteConfig = {
       quote:
         'شفافية الحسابات المالية الموحدة بين الحصص وشؤون المعلمين منحتني راحة بال تامة لمتابعة مادتي التعليمية وأوراق التدريب.',
       rating: 5,
+      approvedForPublish: true,
     },
   ],
   faqs: [
