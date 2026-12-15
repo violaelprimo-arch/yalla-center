@@ -5,6 +5,7 @@
 
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { verifyTotpVerifiedCookie } from '@/lib/auth/totp-cookie';
 import {
   createServerFirestoreStore,
   extractBearerToken,
@@ -295,6 +296,24 @@ export async function middleware(request: NextRequest) {
       requestedTenantValid,
       expiresAtMs: Math.min(Date.now() + MW_AUTH_CACHE_TTL_MS, tokenExpSec * 1000),
     });
+
+    if (
+      !pathname.startsWith('/api/') &&
+      ['PLATFORM_OWNER', 'CENTER_ADMIN', 'ACCOUNTANT'].includes(verifiedRole) &&
+      request.cookies.get('yc_2fa_required')?.value === '1'
+    ) {
+      const hasValid2fa = await verifyTotpVerifiedCookie(
+        request.cookies.get('yc_2fa')?.value,
+        verified.uid
+      );
+      if (!hasValid2fa) {
+        const twoFaUrl = request.nextUrl.clone();
+        twoFaUrl.pathname = '/auth/2fa';
+        twoFaUrl.search = '';
+        twoFaUrl.searchParams.set('next', fullRedirectTarget);
+        return applySecurityHeaders(NextResponse.redirect(twoFaUrl), pathname);
+      }
+    }
 
     requestHeaders.set('x-user-id', verified.uid);
     requestHeaders.set('x-user-role', verifiedRole);
