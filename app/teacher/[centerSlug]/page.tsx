@@ -85,7 +85,17 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
   const [refreshing, setRefreshing] = useState(false);
   const [selectedTab, setSelectedTab] = useState<TeacherTab>('account');
   const [extraPrefill, setExtraPrefill] = useState<{ groupId?: string; date?: string; startTime?: string } | null>(null);
-  const [state, setState] = useState<{ token: string; month: string; data?: TeacherPortalData; error?: string }>();
+  const [previewTeacherId, setPreviewTeacherId] = useState<string>('');
+  const [state, setState] = useState<{
+    token: string;
+    month: string;
+    data?: TeacherPortalData | null;
+    isPreview?: boolean;
+    previewTeachers?: Array<{ id: string; fullName: string }>;
+    selectedTeacherId?: string | null;
+    tenantName?: string;
+    error?: string;
+  }>();
   const [materials, setMaterials] = useState<Material[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
 
@@ -105,17 +115,42 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
     const [year, monthNumber] = month.split('-').map(Number);
     const request = new AbortController();
     const weekQuery = weekStart ? `&weekStart=${encodeURIComponent(weekStart)}` : '';
-    teacherApi<{ portal: TeacherPortalData }>(
+    const teacherQuery = previewTeacherId ? `&teacherId=${encodeURIComponent(previewTeacherId)}` : '';
+    teacherApi<{
+      portal: TeacherPortalData | null;
+      isPreview?: boolean;
+      previewTeachers?: Array<{ id: string; fullName: string }>;
+      selectedTeacherId?: string | null;
+      tenantName?: string;
+      message?: string;
+    }>(
       centerSlug,
       token,
-      `?view=portal&year=${year}&month=${monthNumber}${weekQuery}`,
+      `?view=portal&year=${year}&month=${monthNumber}${weekQuery}${teacherQuery}`,
       undefined,
       request.signal
     )
-      .then(({ portal }) => setState({ token, month, data: portal }))
+      .then((res) =>
+        setState({
+          token,
+          month,
+          data: res.portal,
+          isPreview: res.isPreview,
+          previewTeachers: res.previewTeachers,
+          selectedTeacherId: res.selectedTeacherId,
+          tenantName: res.tenantName ?? res.portal?.tenant?.nameAr,
+          error: res.portal ? undefined : res.message,
+        })
+      )
       .catch((cause) => {
         if (!request.signal.aborted) {
-          setState((prev) => ({ token, month, data: prev?.data, error: cause.message }));
+          setState((prev) => ({
+            token,
+            month,
+            data: prev?.data,
+            tenantName: prev?.tenantName,
+            error: cause.message,
+          }));
         }
       })
       .finally(() => {
@@ -144,7 +179,7 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
       .catch(() => {});
 
     return () => request.abort();
-  }, [authUid, hasAuthToken, month, weekStart, refreshTick, centerSlug]);
+  }, [authUid, hasAuthToken, month, weekStart, previewTeacherId, refreshTick, centerSlug]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
@@ -156,11 +191,21 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
   }, [triggerRefresh]);
 
   const current = state?.data
-    ? { token: state.token, month: state.month, data: state.data, error: state.token === auth.idToken ? state.error : undefined }
+    ? {
+        token: state.token,
+        month: state.month,
+        data: state.data,
+        isPreview: state.isPreview,
+        previewTeachers: state.previewTeachers,
+        selectedTeacherId: state.selectedTeacherId,
+        tenantName: state.tenantName,
+        error: state.token === auth.idToken ? state.error : undefined,
+      }
     : state?.token === auth.idToken && state.month === month
       ? state
       : undefined;
-  const portal = current?.data;
+  const portal = current?.data ?? undefined;
+  const centerDisplayName = portal?.tenant?.nameAr || current?.tenantName || state?.tenantName || 'السنتر التعليمي';
   const tabs = portal
     ? teacherTabs.filter(
         (t) =>
@@ -212,15 +257,15 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
               <span className="px-2.5 py-1 rounded-full bg-brand-cyan-500/10 text-brand-cyan-600 dark:text-brand-cyan-400 border border-brand-cyan-500/20 text-xs font-bold">
                 بوابة المعلم
               </span>
-              <span className="text-xs font-mono text-muted-foreground hidden md:inline">
-                /{centerSlug}
+              <span className="text-xs font-bold text-foreground hidden md:inline">
+                {centerDisplayName}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <ThemeToggle />
-            {auth.idToken && (
+            {portal && auth.idToken && (
               <Button
                 variant="outline"
                 size="sm"
@@ -257,7 +302,7 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
                 </span>
                 <h1 className="text-xl sm:text-2xl font-black text-foreground pt-2">تسجيل دخول المعلم</h1>
                 <p className="text-xs text-muted-foreground">
-                  متابعة مجموعاتك، كشف الحساب الشهري، المذكرات الدراسية، والامتحانات داخل سنتر /{centerSlug}.
+                  متابعة مجموعاتك، كشف الحساب الشهري، المذكرات الدراسية، والامتحانات داخل {centerDisplayName}.
                 </p>
               </div>
 
@@ -374,6 +419,35 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
         {/* Authenticated Teacher Dashboard */}
         {portal && (
           <>
+            {current?.isPreview && (
+              <div className="rounded-2xl border border-brand-cyan-500/40 bg-brand-cyan-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-black text-brand-cyan-700 dark:text-brand-cyan-300">
+                    وضع المعاينة الإدارية — معاينة كمعلم ({centerDisplayName})
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    تتصفح الآن بوابة المعلم بصلاحية الإدارة للاطلاع على تجربة المعلم وبياناته.
+                  </p>
+                </div>
+                {current.previewTeachers && current.previewTeachers.length > 0 && (
+                  <label className="flex items-center gap-2 text-xs font-bold text-foreground">
+                    <span>معاينة المعلم:</span>
+                    <select
+                      value={previewTeacherId || current.selectedTeacherId || portal.teacher.id}
+                      onChange={(e) => setPreviewTeacherId(e.target.value)}
+                      className="rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan-500"
+                    >
+                      {current.previewTeachers.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+            )}
+
             {/* Teacher Identity Banner */}
             <div className="card-elevated p-5 sm:p-6 rounded-3xl border border-brand-cyan-500/30 bg-gradient-to-l from-brand-cyan-500/10 via-card to-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4">
@@ -433,7 +507,7 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
               </div>
             ) : (
               <p className="text-sm text-muted-foreground p-4 rounded-xl bg-muted/40">
-                مفيش تبويبات متاحة لحسابك حاليًا.
+                لا توجد تبويبات متاحة لحسابك حاليًا.
               </p>
             )}
 

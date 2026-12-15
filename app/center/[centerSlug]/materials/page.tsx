@@ -287,7 +287,7 @@ export default function MaterialsPage() {
 
       {!loading && !error && !filteredMaterials.length &&
         <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-          {materials.length ? 'مفيش مذكرات مطابقة للبحث.' : 'مفيش مذكرات في البنك.'}
+          {materials.length ? 'لا توجد مذكرات مطابقة للبحث.' : 'لا توجد مذكرات في البنك.'}
         </p>}
 
       {/* Main View: Grid Mode */}

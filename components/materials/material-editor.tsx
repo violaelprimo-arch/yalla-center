@@ -92,7 +92,7 @@ export function MaterialEditor({ material, stages, subjects, onSave, onClose }: 
           </select></label>
           <label className="space-y-1"><span>المادة الدراسية</span><select className={fieldClass} value={form.subjectId} required disabled={!form.grade}
             onChange={event => update({ subjectId: event.target.value })}>
-            <option value="">{form.grade && !offeredSubjects.length ? 'مفيش مواد مضافة للصف ده' : 'اختر المادة'}</option>
+            <option value="">{form.grade && !offeredSubjects.length ? 'لا توجد مواد مضافة لهذا الصف' : 'اختر المادة'}</option>
             {form.subjectId && !offeredSubjects.some(subject => subject.id === form.subjectId) &&
               <option value={form.subjectId}>{subjects.find(subject => subject.id === form.subjectId)?.nameAr ?? 'المادة المسجلة للمذكرة'}</option>}
             {offeredSubjects.map(subject => <option key={subject.id} value={subject.id}>{subject.nameAr}</option>)}

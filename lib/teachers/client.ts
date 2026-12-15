@@ -35,7 +35,7 @@ export function writeDemoTeacherProfile(profile: TeacherProfile) {
   const records = readDemoTeacherProfiles(profile.tenantId);
   const previous = records.find(record => record.id === profile.id);
   if ((previous?.version ?? 0) + 1 !== profile.version) {
-    throw new Error('بيانات المعلم اتعدلت. حدّث القائمة وحاول مرة أخرى');
+    throw new Error('تم تعديل بيانات المعلم. يرجى تحديث القائمة والمحاولة مرة أخرى.');
   }
   if (profile.active && profile.login && records.some(record => record.active &&
     record.id !== profile.id && JSON.stringify(record.login) === JSON.stringify(profile.login))) {

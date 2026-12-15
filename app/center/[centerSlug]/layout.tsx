@@ -6,6 +6,7 @@ import { TenantProvider } from '@/components/layout/tenant-provider';
 import { TenantLayout } from '@/components/layout/tenant-layout';
 import { TenantNotFoundView } from '@/components/layout/tenant-not-found';
 import { TenantSuspendedView } from '@/components/layout/tenant-suspended';
+import { verifyFirebaseIdToken } from '@/lib/firebase/server';
 
 interface CenterDynamicLayoutProps {
   children: React.ReactNode;
@@ -53,13 +54,19 @@ export default async function CenterDynamicLayout({
     return <TenantSuspendedView tenant={tenant} />;
   }
 
-  const [branches, users] = await Promise.all([
+  const [branches, users, sessionUid] = await Promise.all([
     dal.getBranches(tenant.id).catch(() => []),
     process.env.NODE_ENV === 'test' ? dal.getUsers(tenant.id).catch(() => []) : Promise.resolve([]),
+    token ? verifyFirebaseIdToken(token).then((v) => v.uid).catch(() => 'anon') : Promise.resolve('anon'),
   ]);
 
   return (
-    <TenantProvider key={tenant.id} tenant={tenant} branches={branches} initialUsers={users}>
+    <TenantProvider
+      key={`${tenant.id}:${sessionUid}`}
+      tenant={tenant}
+      branches={branches}
+      initialUsers={users}
+    >
       <TenantLayout>{children}</TenantLayout>
     </TenantProvider>
   );

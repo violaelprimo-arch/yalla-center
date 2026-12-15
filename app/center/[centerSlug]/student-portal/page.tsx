@@ -257,13 +257,24 @@ export default function StudentPortalPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-5">
             <GradeProgressAnimation
-              score={submissions.length > 0 ? avgGradePct : attendanceRate}
-              totalMarks={100}
+              score={submissions.length > 0 ? avgGradePct : presentCount}
+              totalMarks={submissions.length > 0 ? 100 : attendance.length}
+              isEmpty={submissions.length === 0 && attendance.length === 0}
+              emptyMessage="لم تُسجل حصص بعد"
               title={submissions.length > 0 ? 'مؤشر الأداء الأكاديمي' : 'مؤشر الالتزام بالحضور'}
               examName={
                 submissions.length > 0
                   ? `متوسط ${submissions.length} اختبارات مسجلة`
-                  : `${presentCount} حضور من ${attendance.length} حصة`
+                  : attendance.length > 0
+                    ? `${presentCount} حضور من ${attendance.length} حصة`
+                    : 'لم تُسجل حصص أو اختبارات بعد'
+              }
+              subtitle={
+                submissions.length > 0
+                  ? `متوسط درجاتك الفعلي في ${submissions.length} اختبارات مسجلة هو ${avgGradePct}%.`
+                  : attendance.length > 0
+                    ? `نسبة التزامك بالحضور هي ${attendanceRate}% (${presentCount} من أصل ${attendance.length} حصة مسجلة).`
+                    : 'ستظهر نسبة الحضور ومؤشر الأداء الأكاديمي تلقائيًا فور تسجيل أول حصة أو اختبار.'
               }
               rank={studentRecord.balanceDue <= 0 ? 'الحساب المالي منتظم' : 'يوجد رصيد مستحق'}
             />

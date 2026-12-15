@@ -256,10 +256,21 @@ export default function ParentPortalPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5">
           <GradeProgressAnimation
-            score={attendanceRate}
-            totalMarks={100}
+            score={presentCount}
+            totalMarks={attendance.length}
+            isEmpty={attendance.length === 0}
+            emptyMessage="لم تُسجل حصص بعد"
             title={`انضباط ${activeChild.fullName}`}
-            examName={`${presentCount} حصة حضور من أصل ${attendance.length}`}
+            examName={
+              attendance.length > 0
+                ? `${presentCount} حصة حضور من أصل ${attendance.length}`
+                : 'لم تُسجل حصص بعد'
+            }
+            subtitle={
+              attendance.length > 0
+                ? `تم تسجيل ${presentCount} حضور من أصل ${attendance.length} حصة (${attendanceRate}%).`
+                : 'لم تُسجل حصص لهذا الطالب بعد.'
+            }
             rank={activeChild.balanceDue <= 0 ? 'الحساب مسدد بالكامل' : `مستحق: ${activeChild.balanceDue} ج.م`}
           />
         </div>

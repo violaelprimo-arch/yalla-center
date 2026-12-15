@@ -135,10 +135,10 @@ it('keeps registered groups from the old storage format and applies add, edit an
   await waitFor(() => expect(screen.queryByText('مجموعة معدلة', { exact: true })).not.toBeInTheDocument());
   fireEvent.click(screen.getByRole('button', { name: `حذف ${previous.nameAr}` }));
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'تأكيد الحذف' }));
-  await screen.findByText('مفيش مجموعات مسجلة.');
+  await screen.findByText('لا توجد مجموعات مسجلة بعد');
   reloaded.unmount();
   await open(<SessionsGroupsPage />);
-  await screen.findByText('مفيش مجموعات مسجلة.');
+  await screen.findByText('لا توجد مجموعات مسجلة بعد');
   fireEvent.click(screen.getByRole('button', { name: 'عرض الجدول' }));
   expect(screen.getAllByText('لا توجد حصص')).toHaveLength(7);
 });
@@ -196,7 +196,7 @@ it('manages rooms inside the selected branch and allows branch deletion once its
   const reloaded = within((await screen.findByRole('heading', { name: 'فرع التجربة' })).closest<HTMLElement>('[id]')!);
   fireEvent.click(await reloaded.findByRole('button', { name: 'حذف القاعة قاعة معدلة' }));
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'تأكيد الحذف' }));
-  await reloaded.findByText('مفيش قاعات مسجلة للفرع.');
+  await reloaded.findByText('لا توجد قاعات مسجلة لهذا الفرع.');
   fireEvent.click(reloaded.getByTitle('حذف الفرع'));
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'تأكيد الحذف' }));
   await waitFor(() => expect(screen.queryByRole('heading', { name: 'فرع التجربة' })).not.toBeInTheDocument());

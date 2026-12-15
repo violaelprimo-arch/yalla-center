@@ -10,6 +10,11 @@ import type { TeacherPortalData } from '@/lib/firebase/teacher-service';
 
 function makePortal(overrides?: Partial<TeacherPortalData['teacher']>): TeacherPortalData {
   return {
+    tenant: {
+      id: 'tenant-1',
+      slug: 'elmaher',
+      nameAr: 'سنتر الماهر',
+    },
     teacher: {
       id: 'teacher-1',
       uid: 'uid-zizo',

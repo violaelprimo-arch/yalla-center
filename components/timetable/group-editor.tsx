@@ -123,7 +123,7 @@ export function GroupEditor({ group, classrooms, teachers, onClose, onSaved }: {
         </select></Field>
         <Field title="المادة"><select className={control} value={subjectId} required disabled={!gradeId}
           onChange={event => setSubject(event.target.value)}>
-          <option value="">{gradeId && !matchingSubjects.length ? 'مفيش مواد مضافة للصف ده' : 'اختر المادة'}</option>
+          <option value="">{gradeId && !matchingSubjects.length ? 'لا توجد مواد مضافة لهذا الصف' : 'اختر المادة'}</option>
           {matchingSubjects.map(subject => <option key={subject.id} value={subject.id}>{subject.nameAr}</option>)}
         </select></Field>
         <Field title="المعلم"><select aria-label="المعلم" className={control} value={teacherId} required onChange={event => setTeacher(event.target.value)}>

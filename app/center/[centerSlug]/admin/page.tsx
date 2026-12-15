@@ -135,18 +135,34 @@ export default function CenterAdminPortalPage() {
       </StaggeredCardGrid>
 
       {/* Branch & Classroom Capacity Visualization */}
-      <InteractiveBarChart
-        title="توزيع القاعات والمجموعات حسب فروع السنتر"
-        subtitle="مقارنة فعلية لتشغيل الفروع"
-        height={190}
-        valueFormatter={(v) => `${v} مجموعة`}
-        emptyLabel="أضف فروعاً ومجموعات لعرض التوزيع البياني"
-        data={branches.map((b) => ({
-          id: b.id,
-          label: b.nameAr.slice(0, 14),
-          value: activeGroups.filter((g) => g.branchId === b.id).length,
-        }))}
-      />
+      {branches.length === 1 ? (
+        <div className="rounded-2xl border border-border bg-card p-5 flex items-center justify-between gap-4">
+          <div>
+            <h3 className="text-base font-bold text-foreground">توزيع المجموعات على الفروع</h3>
+            <p className="text-xs text-muted-foreground mt-0.5">فرع واحد مسجل: {branches[0].nameAr}</p>
+          </div>
+          <div className="text-left">
+            <p className="text-3xl font-black font-mono text-brand-cyan-600 dark:text-brand-cyan-400">
+              {activeGroups.filter((g) => g.branchId === branches[0].id).length}
+            </p>
+            <p className="text-xs font-bold text-muted-foreground">مجموعة نشطة</p>
+          </div>
+        </div>
+      ) : (
+        <InteractiveBarChart
+          title="توزيع القاعات والمجموعات حسب فروع السنتر"
+          subtitle="مقارنة فعلية لتشغيل الفروع"
+          height={190}
+          maxBarSize={48}
+          valueFormatter={(v) => `${v} مجموعة`}
+          emptyLabel="أضف فروعاً ومجموعات لعرض التوزيع البياني"
+          data={branches.map((b) => ({
+            id: b.id,
+            label: b.nameAr.slice(0, 14),
+            value: activeGroups.filter((g) => g.branchId === b.id).length,
+          }))}
+        />
+      )}
 
       {/* Main Administrative Modules Grid */}
       <div className="space-y-3">

@@ -178,12 +178,12 @@ async function expectTeacher(
     }
     const existingVersion = typeof snapshot.data.version === 'number' ? snapshot.data.version : 0;
     if (existingVersion !== version || !snapshot.updateTime) {
-      throw new TeacherServiceError(409, 'بيانات المعلم اتعدلت من جهاز تاني. حدّث القائمة وحاول مرة أخرى');
+      throw new TeacherServiceError(409, 'تم تعديل بيانات المعلم من جهاز آخر. يرجى تحديث القائمة والمحاولة مرة أخرى.');
     }
     return { path, previous: normalizeTeacherProfile(snapshot.data), precondition: { updateTime: snapshot.updateTime } };
   }
 
-  if (version !== 0) throw new TeacherServiceError(409, 'حدّث قائمة المعلمين وحاول مرة أخرى');
+  if (version !== 0) throw new TeacherServiceError(409, 'يرجى تحديث قائمة المعلمين والمحاولة مرة أخرى.');
   if (!/^teacher-[a-f0-9-]{36}$/.test(id)) {
     const teacher = await dal.getUserById(id);
     if (teacher?.tenantId !== tenant.id || teacher.role !== 'TEACHER') {
@@ -396,7 +396,7 @@ export async function getSignedInTeacher({ tenant, store }: TeacherServiceContex
   const mode = firebase?.sign_in_provider === 'google.com' && token.emailVerified ? 'google'
     : firebase?.sign_in_provider === 'password' ? 'username' : null;
   const email = token.email?.trim().toLowerCase();
-  const unauthorized = () => new TeacherServiceError(403, 'حساب الدخول ده مش مرتبط بمعلم نشط في هذا السنتر');
+  const unauthorized = () => new TeacherServiceError(403, 'حساب الدخول غير مرتبط بمعلم نشط في هذا السنتر.');
   if (!mode || !email) throw unauthorized();
 
   const matchesMigratedUsernameEmail = (username: string) =>
@@ -762,6 +762,11 @@ export async function readTeacherPortal(
       : (teacher as { email?: string | null }).email ?? (teacher.login?.mode === 'google' ? teacher.login.email : null);
 
   return {
+    tenant: {
+      id: tenant.id,
+      slug: tenant.slug,
+      nameAr: tenant.nameAr,
+    },
     teacher: {
       id: teacher.id,
       uid: options?.teacherUid ?? null,

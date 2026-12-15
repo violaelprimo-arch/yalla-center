@@ -353,7 +353,7 @@ export default function BranchesManagementPage() {
                           </Button>
                         </div>}
                       </li>)}
-                    </ul> : <p className="text-xs text-muted-foreground">مفيش قاعات مسجلة للفرع.</p>)}
+                    </ul> : <p className="text-xs text-muted-foreground">لا توجد قاعات مسجلة لهذا الفرع.</p>)}
                     {canManageRooms && <Button variant="outline" size="sm" onClick={() => setRoomEditor({ branchId: branch.id })}>
                       <Plus className="size-4" /> إضافة قاعة
                     </Button>}

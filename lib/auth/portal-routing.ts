@@ -85,19 +85,24 @@ export function isPathAllowedForRole(
   const segments = cleanPath.split('/').filter(Boolean);
   const expectedSlug = normalizeSlug(userTenantSlug);
 
-  // 1. Strict Teacher Portal Isolation FIRST (even before PLATFORM_OWNER)
+  // 1. Strict Teacher Portal Isolation FIRST (Teacher + Center Admin / Platform Owner preview only)
+  const canAccessTeacherPortal =
+    normalizedRole === 'TEACHER' ||
+    normalizedRole === 'CENTER_ADMIN' ||
+    normalizedRole === 'PLATFORM_OWNER';
+
   if (cleanPath === '/teacher' || cleanPath.startsWith('/teacher/')) {
-    if (normalizedRole !== 'TEACHER') return false;
+    if (!canAccessTeacherPortal) return false;
     const requestedSlug = normalizeSlug(segments[1]);
     if (!requestedSlug) return false;
-    if (expectedSlug && requestedSlug !== expectedSlug) return false;
+    if (normalizedRole !== 'PLATFORM_OWNER' && expectedSlug && requestedSlug !== expectedSlug) return false;
     return true;
   }
 
   if (/^\/center\/[^/]+\/teacher(\/.*)?$/.test(cleanPath)) {
-    if (normalizedRole !== 'TEACHER') return false;
+    if (!canAccessTeacherPortal) return false;
     const requestedSlug = normalizeSlug(segments[1]);
-    if (expectedSlug && requestedSlug !== expectedSlug) return false;
+    if (normalizedRole !== 'PLATFORM_OWNER' && expectedSlug && requestedSlug !== expectedSlug) return false;
     return true;
   }
 

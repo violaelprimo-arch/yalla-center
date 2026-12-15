@@ -18,6 +18,7 @@ export interface InteractiveChartBaseProps {
   title?: string;
   subtitle?: string;
   height?: number;
+  maxBarSize?: number;
   valueFormatter?: (value: number) => string;
   emptyLabel?: string;
   loading?: boolean;
@@ -147,6 +148,7 @@ export function InteractiveBarChart({
   title,
   subtitle,
   height = 220,
+  maxBarSize = 44,
   valueFormatter = defaultFormat,
   emptyLabel = 'لا توجد بيانات للعرض',
   loading = false,
@@ -178,7 +180,7 @@ export function InteractiveBarChart({
   const plotHeight = svgHeight - padTop - padBottom;
   const plotWidth = svgWidth - padX * 2;
   const slotWidth = safeData.length > 0 ? plotWidth / safeData.length : plotWidth;
-  const barWidth = Math.min(44, Math.max(14, slotWidth * 0.56));
+  const barWidth = Math.min(maxBarSize, Math.max(14, slotWidth * 0.56));
 
   const activePoint = activeIndex !== null ? safeData[activeIndex] ?? null : null;
 

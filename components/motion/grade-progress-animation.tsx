@@ -11,17 +11,23 @@ export interface GradeProgressProps {
   title?: string;
   examName?: string;
   rank?: string;
+  subtitle?: string;
+  isEmpty?: boolean;
+  emptyMessage?: string;
   size?: number; // diameter in px
   strokeWidth?: number;
   className?: string;
 }
 
 export function GradeProgressAnimation({
-  score = 92,
+  score = 0,
   totalMarks = 100,
   title = 'النتيجة العامة',
-  examName = 'امتحان الفيزياء الدورية — الأسبوع 8',
-  rank = 'المركز الثاني على الدفعة',
+  examName = 'السجل الأكاديمي',
+  rank = 'مسجل',
+  subtitle,
+  isEmpty = false,
+  emptyMessage = 'لم تُسجل حصص بعد',
   size = 140,
   strokeWidth = 10,
   className = '',
@@ -29,16 +35,21 @@ export function GradeProgressAnimation({
   const { options } = useMotionTheme();
   const isReduced = options.reducedMotion;
 
-  const percentage = Math.min(Math.round((score / totalMarks) * 100), 100);
+  const hasData = !isEmpty && totalMarks > 0;
+  const percentage = hasData ? Math.min(Math.max(Math.round((score / totalMarks) * 100), 0), 100) : 0;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (percentage / 100) * circumference;
 
-  const [animatedScore, setAnimatedScore] = useState<number>(isReduced ? score : 0);
+  const [animatedScore, setAnimatedScore] = useState<number>(isReduced ? percentage : 0);
 
   useEffect(() => {
+    if (!hasData) {
+      setAnimatedScore(0);
+      return;
+    }
     if (isReduced) {
-      setAnimatedScore(score);
+      setAnimatedScore(percentage);
       return;
     }
 
@@ -49,15 +60,16 @@ export function GradeProgressAnimation({
     const frame = (time: number) => {
       const progress = Math.min((time - startTime) / durationMs, 1);
       const ease = 1 - Math.pow(1 - progress, 3);
-      setAnimatedScore(Math.round(start + (score - start) * ease));
+      setAnimatedScore(Math.round(start + (percentage - start) * ease));
       if (progress < 1) requestAnimationFrame(frame);
     };
 
     const frameId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(frameId);
-  }, [score, isReduced, options.speedMultiplier]);
+  }, [hasData, percentage, isReduced, options.speedMultiplier]);
 
   const getColor = () => {
+    if (!hasData) return { stroke: '#94A3B8', text: 'text-slate-400 dark:text-slate-500', badge: 'bg-slate-500/10 text-slate-500' };
     if (percentage >= 85) return { stroke: '#10B981', text: 'text-emerald-600 dark:text-emerald-400', badge: 'bg-emerald-500/10 text-emerald-600' };
     if (percentage >= 70) return { stroke: '#06B6D4', text: 'text-cyan-600 dark:text-cyan-400', badge: 'bg-cyan-500/10 text-cyan-600' };
     if (percentage >= 50) return { stroke: '#F59E0B', text: 'text-amber-600 dark:text-amber-400', badge: 'bg-amber-500/10 text-amber-600' };
@@ -101,13 +113,21 @@ export function GradeProgressAnimation({
         </svg>
 
         {/* Center Percentage Display */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className={`text-2xl font-black font-mono tracking-tight ${theme.text}`}>
-            %{animatedScore}
-          </span>
-          <span className="text-[10px] text-slate-400 font-semibold mt-0.5">
-            {score} من {totalMarks}
-          </span>
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+          {hasData ? (
+            <>
+              <span className={`text-2xl font-black font-mono tracking-tight ${theme.text}`}>
+                %{animatedScore}
+              </span>
+              <span className="text-[10px] text-slate-400 font-semibold mt-0.5">
+                {score} من {totalMarks}
+              </span>
+            </>
+          ) : (
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 leading-tight">
+              {emptyMessage}
+            </span>
+          )}
         </div>
       </div>
 
@@ -121,7 +141,10 @@ export function GradeProgressAnimation({
           {examName}
         </h4>
         <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-          أداء ممتاز يتجاوز متوسط المجموعة بنسبة 18%. تم توثيق النتيجة في السجل الأكاديمي الموحد.
+          {subtitle ??
+            (hasData
+              ? `تم توثيق ${title} في السجل الأكاديمي الموحد للسنتر.`
+              : emptyMessage)}
         </p>
       </div>
     </div>

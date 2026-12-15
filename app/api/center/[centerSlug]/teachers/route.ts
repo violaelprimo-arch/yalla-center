@@ -47,7 +47,7 @@ function errorReply(error: unknown) {
   }
   if (error instanceof FirestoreHttpError) {
     if ([409, 412].includes(error.status) || ['FAILED_PRECONDITION', 'ALREADY_EXISTS', 'ABORTED'].includes(error.code ?? '')) {
-      return reply({ message: 'البيانات اتعدلت أثناء الحفظ. حدّث القائمة وحاول مرة أخرى' }, 409);
+      return reply({ message: 'تم تعديل البيانات أثناء الحفظ. يرجى تحديث القائمة والمحاولة مرة أخرى.' }, 409);
     }
     if (error.status === 403) {
       const hasServiceAccount = Boolean(
@@ -69,24 +69,76 @@ export async function GET(req: NextRequest, { params }: Params) {
     const view = req.nextUrl.searchParams.get('view');
 
     if (view === 'portal') {
-      const teacher = await getSignedInTeacher(context, token);
       const [currentYear, currentMonth] = cairoClock().split('-').map(Number);
       const month = Number(req.nextUrl.searchParams.get('month') || currentMonth);
       const year = Number(req.nextUrl.searchParams.get('year') || currentYear);
       const weekStart = req.nextUrl.searchParams.get('weekStart') || undefined;
+      const previewTeacherId = req.nextUrl.searchParams.get('teacherId')?.trim() || undefined;
       if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 2000 || year > 2100) {
-        throw new TeacherServiceError(400, 'اختر شهرًا وسنة صالحين');
+        throw new TeacherServiceError(400, 'يرجى اختيار شهر وسنة صالحين.');
       }
+
       const portalDal = await loadGroupProvider(context.store, context.tenant, context.dal);
-      return reply({
-        portal: await readTeacherPortal(
-          { ...context, dal: portalDal },
-          teacher,
-          month,
-          year,
-          { teacherUid: token.uid, teacherEmail: token.email, weekStart }
-        ),
-      });
+      try {
+        const teacher = await getSignedInTeacher(context, token);
+        return reply({
+          portal: await readTeacherPortal(
+            { ...context, dal: portalDal },
+            teacher,
+            month,
+            year,
+            { teacherUid: token.uid, teacherEmail: token.email, weekStart }
+          ),
+          isPreview: false,
+          tenantName: context.tenant.nameAr,
+        });
+      } catch (teacherErr) {
+        try {
+          await assertTeacherManager(context.store, token.uid, context.tenant.id, false, token.email, token.rawClaims);
+        } catch {
+          return reply(
+            {
+              message:
+                teacherErr instanceof TeacherServiceError
+                  ? teacherErr.message
+                  : 'هذا الحساب غير مسجل كمعلم في هذا السنتر. يرجى تسجيل الدخول بحساب معلم معتمد.',
+              tenantName: context.tenant.nameAr,
+            },
+            403
+          );
+        }
+
+        const allProfiles = await listTeacherProfiles(context);
+        const activeProfiles = allProfiles.filter((p) => p.active);
+        const pool = activeProfiles.length > 0 ? activeProfiles : allProfiles;
+        const selectedTeacher =
+          (previewTeacherId ? pool.find((p) => p.id === previewTeacherId) : undefined) ?? pool[0] ?? null;
+
+        if (!selectedTeacher) {
+          return reply({
+            portal: null,
+            isPreview: true,
+            previewTeachers: [],
+            selectedTeacherId: null,
+            tenantName: context.tenant.nameAr,
+            message: 'لا يوجد معلمون مسجلون في هذا السنتر للمعاينة بعد.',
+          });
+        }
+
+        return reply({
+          portal: await readTeacherPortal(
+            { ...context, dal: portalDal },
+            selectedTeacher,
+            month,
+            year,
+            { weekStart }
+          ),
+          isPreview: true,
+          previewTeachers: pool.map((p) => ({ id: p.id, fullName: p.fullName })),
+          selectedTeacherId: selectedTeacher.id,
+          tenantName: context.tenant.nameAr,
+        });
+      }
     }
 
     await assertTeacherManager(context.store, token.uid, context.tenant.id, view === 'contracts', token.email, token.rawClaims);

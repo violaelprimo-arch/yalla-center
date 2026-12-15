@@ -68,7 +68,7 @@ export function WeeklyTimetable({ rows, center }: { rows: WeeklyScheduleRow[]; c
         {branches.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select>}
     </div>
-    {!filtered.length && <p className="rounded-xl border border-border p-4 text-sm text-muted-foreground">مفيش حصص في الأيام والفروع المختارة.</p>}
+    {!filtered.length && <p className="rounded-xl border border-border p-4 text-sm text-muted-foreground">لا توجد حصص في الأيام والفروع المختارة.</p>}
     <div className="weekly-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
       {WEEKDAYS.filter(([id]) => day === 'all' || Number(day) === id).map(([id, label]) => {
         const lessons = visible.filter(row => row.day === id);

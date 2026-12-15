@@ -284,14 +284,39 @@ export default function CenterDashboardPage() {
       {/* Real Operational Analytics Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7">
-          <InteractiveBarChart
-            title="توزيع المجموعات النشطة على الفروع"
-            subtitle="عدد المجموعات الدراسية المفعّلة في كل فرع"
-            height={210}
-            valueFormatter={(v) => `${v} مجموعة`}
-            emptyLabel="لا توجد مجموعات مسجلة في الفروع بعد"
-            data={branchGroupsChartData}
-          />
+          {branchGroupsChartData.length === 1 ? (
+            <div className="rounded-2xl border border-border bg-card p-5 h-full flex flex-col justify-between">
+              <div>
+                <h3 className="text-base font-bold text-foreground">توزيع المجموعات النشطة على الفروع</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">يعمل السنتر حاليًا من خلال فرع واحد</p>
+              </div>
+              <div className="my-4 p-4 rounded-xl bg-muted/40 border border-border/70 flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold text-muted-foreground">الفرع النشط</p>
+                  <p className="text-lg font-extrabold text-foreground mt-0.5">{branches[0]?.nameAr}</p>
+                </div>
+                <div className="text-left">
+                  <p className="text-3xl font-black font-mono text-brand-cyan-600 dark:text-brand-cyan-400">
+                    {branchGroupsChartData[0].value}
+                  </p>
+                  <p className="text-xs font-bold text-muted-foreground">مجموعة نشطة</p>
+                </div>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                عند إضافة فروع إضافية سيظهر مخطط المقارنة بين الفروع تلقائيًا.
+              </p>
+            </div>
+          ) : (
+            <InteractiveBarChart
+              title="توزيع المجموعات النشطة على الفروع"
+              subtitle="عدد المجموعات الدراسية المفعّلة في كل فرع"
+              height={210}
+              maxBarSize={48}
+              valueFormatter={(v) => `${v} مجموعة`}
+              emptyLabel="لا توجد مجموعات مسجلة في الفروع بعد"
+              data={branchGroupsChartData}
+            />
+          )}
         </div>
         <div className="lg:col-span-5">
           <InteractiveDonutChart
@@ -340,7 +365,7 @@ export default function CenterDashboardPage() {
                   {state && <Badge variant={state === 'current' ? 'cyan' : 'outline'}>{state === 'current' ? 'جارية' : 'قادمة'}</Badge>}
                 </div>
               </div>;
-            }) : <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground">مفيش حصص مجدولة النهارده.</p>}
+            }) : <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground">لا توجد حصص مجدولة اليوم.</p>}
           </div>
         </div>
 

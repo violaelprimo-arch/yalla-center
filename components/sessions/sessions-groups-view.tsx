@@ -601,7 +601,6 @@ export function SessionsGroupsView({
               <CalendarClock className="w-12 h-12 mx-auto mb-3 opacity-40" />
               <p className="text-base font-bold text-foreground">
                 {registeredGroups.length ? 'لا توجد مجموعات تطابق البحث' : 'لا توجد مجموعات مسجلة بعد'}
-                {!registeredGroups.length && <span className="sr-only">مفيش مجموعات مسجلة.</span>}
               </p>
               <p className="text-xs text-muted-foreground mt-1">
                 {allowGroupManagement
