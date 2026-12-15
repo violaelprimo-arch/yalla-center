@@ -58,6 +58,11 @@ export default function StudentPortalPage() {
 
   const [activeTab, setActiveTab] = useState<'overview' | 'timetable' | 'attendance' | 'grades' | 'finance' | 'materials' | 'videos'>('overview');
   const [loading, setLoading] = useState(true);
+  const preview = currentRole === 'PLATFORM_OWNER' || currentRole === 'CENTER_ADMIN';
+  const [choices, setChoices] = useState<User[]>([]);
+  const [selected, setSelected] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [studentRecord, setStudentRecord] = useState<User | null>(null);
   const [enrollments, setEnrollments] = useState<StudentEnrollmentDetail[]>([]);
   const [attendance, setAttendance] = useState<StudentAttendanceDetail[]>([]);
@@ -67,6 +72,15 @@ export default function StudentPortalPage() {
   const [submissions, setSubmissions] = useState<ExamSubmission[]>([]);
 
   useEffect(() => {
+    setFailed(false);
+    setStudentRecord(null);
+    setChoices([]);
+    setSubmissions([]);
+    setEnrollments([]);
+    setAttendance([]);
+    setInvoices([]);
+    setMaterials([]);
+    setExams([]);
     if (process.env.NODE_ENV !== 'test' && !token) {
       if (!masterData.auth.loading) setLoading(false);
       return;
@@ -77,13 +91,14 @@ export default function StudentPortalPage() {
     dal.getUsers(tenant.id, { role: 'STUDENT' })
       .then(async (studentsList) => {
         if (!active) return;
-        const matched =
+        if (preview) setChoices(studentsList);
+        const matched = preview ? studentsList.find(s => s.id === selected) ?? studentsList[0] :
           studentsList.find(
             (s) =>
               s.id === currentUser.id ||
               (currentUser.email && s.email?.toLowerCase() === currentUser.email.toLowerCase()) ||
               (currentUser.studentCode && s.studentCode === currentUser.studentCode)
-          ) || (['PLATFORM_OWNER', 'CENTER_ADMIN'].includes(currentRole) ? studentsList[0] : null);
+          );
 
         setStudentRecord(matched || null);
         if (!matched) {
@@ -114,16 +129,16 @@ export default function StudentPortalPage() {
           );
           if (active) setSubmissions(subBatches.flat());
         }
-        setLoading(false);
+        if (active) setLoading(false);
       })
       .catch(() => {
-        if (active) setLoading(false);
+        if (active) { setFailed(true); setLoading(false); }
       });
 
     return () => {
       active = false;
     };
-  }, [dal, tenant.id, token, masterData.auth.loading, currentUser.id, currentUser.email, currentUser.studentCode, currentRole]);
+  }, [dal, tenant.id, token, masterData.auth.loading, currentUser.id, currentUser.email, currentUser.studentCode, currentRole, preview, selected, retry]);
 
   const presentCount = attendance.filter((a) => a.status === 'present' || a.status === 'late').length;
   const attendanceRate = attendance.length > 0 ? Math.round((presentCount / attendance.length) * 100) : 0;
@@ -145,6 +160,11 @@ export default function StudentPortalPage() {
       </div>
     );
   }
+
+  if (failed) return <div role="alert" className="space-y-3 p-5" dir="rtl">
+    <p>تعذّر تحميل بيانات الطالب. تحقق من الاتصال وحاول مرة أخرى.</p>
+    <Button onClick={() => setRetry(n => n + 1)}>إعادة المحاولة</Button>
+  </div>;
 
   if (!studentRecord) {
     return (
@@ -169,6 +189,20 @@ export default function StudentPortalPage() {
 
   return (
     <div className="space-y-6" dir="rtl">
+      {preview && <label className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-3 font-bold text-sm">
+        معاينة بوابة الطالب
+        <select aria-label="اختيار الطالب للمعاينة" className="min-w-0 max-w-full rounded-lg border border-border bg-background p-2"
+          value={studentRecord.id} onChange={event => {
+            if (event.target.value === studentRecord.id) return;
+            setLoading(true);
+            setActiveTab('overview');
+            setSelected(event.target.value);
+          }}>
+          {choices.map(student => <option key={student.id} value={student.id}>
+            {student.fullName} {student.studentCode ? ' — ' + student.studentCode : ''}
+          </option>)}
+        </select>
+      </label>}
       {/* Student Identity Hero Card */}
       <div className="card-elevated p-6 rounded-3xl border border-brand-cyan-500/30 bg-gradient-to-l from-brand-cyan-500/10 via-card to-card flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-4">

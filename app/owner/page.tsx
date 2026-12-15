@@ -34,15 +34,34 @@ import { AcademicAchievementIllustration } from '@/components/motion/educational
 import { SaasPlatformService } from '@/lib/saas/service';
 import { OWNER_NAV_TABS } from '@/components/owner/owner-sidebar';
 
+import { authorizedFetch } from '@/lib/firebase/client';
+import { overviewCenters, type OverviewCenter } from '@/lib/saas/overview';
+
 export default function OwnerOverviewDashboard() {
-  const [centers, setCenters] = useState(SaasPlatformService.getCenters());
+  const [centers, setCenters] = useState<OverviewCenter[]>([]);
+  const [cloudState, setCloudState] = useState<'loading' | 'error' | 'ready'>('loading');
+  const latest = React.useRef(0);
   const [plans, setPlans] = useState(SaasPlatformService.getPlans(true));
   const [requests, setRequests] = useState(SaasPlatformService.getRequests());
   const [finance, setFinance] = useState(SaasPlatformService.getFinancialSummary());
   const [aiConfig, setAiConfig] = useState(SaasPlatformService.getCentralAiConfig());
 
-  const reloadData = () => {
-    setCenters(SaasPlatformService.getCenters());
+  const reloadData = async () => {
+    const request = ++latest.current;
+    setCloudState('loading');
+    try {
+      const response = await authorizedFetch('/api/owner/centers', { cache: 'no-store' });
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (!data?.success) throw new Error();
+      const next = overviewCenters(data.centers);
+      if (request !== latest.current) return;
+      setCenters(next);
+      setCloudState('ready');
+    } catch {
+      if (request === latest.current) setCloudState('error');
+      return;
+    }
     setPlans(SaasPlatformService.getPlans(true));
     setRequests(SaasPlatformService.getRequests());
     setFinance(SaasPlatformService.getFinancialSummary());
@@ -50,16 +69,24 @@ export default function OwnerOverviewDashboard() {
   };
 
   useEffect(() => {
-    reloadData();
+    void reloadData();
+    return () => { latest.current++; };
   }, []);
 
   const activeCentersCount = centers.filter((c) => c.status === 'active').length;
   const trialCentersCount = centers.filter((c) => c.status === 'trial').length;
   const suspendedCentersCount = centers.filter((c) => c.status === 'suspended').length;
-  const totalStudents = centers.reduce((sum, c) => sum + c.studentsCount, 0);
-  const totalAiUnits = centers.reduce((sum, c) => sum + c.aiBalance, 0);
-  const totalAiConsumed = centers.reduce((sum, c) => sum + c.aiUsageTotal, 0);
+  const totalStudents = centers.reduce((sum, c) => sum + (c.studentsCount ?? 0), 0);
+  const totalAiUnits = centers.reduce((sum, c) => sum + (c.aiBalance ?? 0), 0);
+  const totalAiConsumed = centers.reduce((sum, c) => sum + (c.aiUsageTotal ?? 0), 0);
   const pendingRequestsCount = requests.filter((r) => r.status === 'new' || r.status === 'under_review').length;
+
+  if (cloudState === 'loading') return <p role="status" dir="rtl">جارٍ تحميل بيانات السناتر من السحابة…</p>;
+  if (cloudState === 'error') return <div role="alert" dir="rtl" className="space-y-4 p-6">
+    <p>تعذّر تحميل السناتر. تحقق من الاتصال وصلاحية الجلسة.</p>
+    <Button onClick={reloadData}>إعادة المحاولة</Button>
+    <Link className="mx-4 underline" href="/owner/centers">إدارة السناتر</Link>
+  </div>;
 
   return (
     <div className="space-y-8 animate-in fade-in duration-200" dir="rtl">
@@ -127,24 +154,24 @@ export default function OwnerOverviewDashboard() {
           trend={{ value: 0, periodText: `مستحقات معلقة: ${finance.outstandingReceivables.toLocaleString('en-US')} ج.م` }}
           sparklineData={[finance.totalCollections * 0.7, finance.totalCollections * 0.85, finance.totalCollections]}
         />
-        <AnimatedMetric
+        {centers.some(c => c.studentsCount === null) ? <div className="card-elevated p-5 text-sm">إجمالي الطلاب غير متاح لكل السناتر</div> : <AnimatedMetric
           label="إجمالي الطلاب المخدومين"
           value={totalStudents}
           suffix=" طالب"
           color="cyan"
           icon={<Users className="w-4 h-4" />}
-          trend={{ value: 0, periodText: `عبر ${centers.reduce((sum, c) => sum + c.branchesCount, 0)} مقرات وفروع تشغيلية` }}
+          trend={{ value: 0, periodText: centers.some(c => c.branchesCount === null) ? "عدد الفروع غير مكتمل" : `عبر ${centers.reduce((sum, c) => sum + (c.branchesCount ?? 0), 0)} مقرات وفروع تشغيلية` }}
           sparklineData={[totalStudents * 0.8, totalStudents * 0.9, totalStudents]}
-        />
-        <AnimatedMetric
+        />}
+        {centers.some(c => c.aiBalance === null) ? <div className="card-elevated p-5 text-sm">رصيد الذكاء الاصطناعي غير متاح لكل السناتر</div> : <AnimatedMetric
           label="رصيد الذكاء الاصطناعي (AI)"
           value={totalAiUnits}
           suffix=" وحدة"
           color="blue"
           icon={<Bot className="w-4 h-4" />}
-          trend={{ value: 0, periodText: `مستهلك: ${totalAiConsumed.toLocaleString('ar-EG')} وحدة` }}
+          trend={{ value: 0, periodText: centers.some(c => c.aiUsageTotal === null) ? "الاستهلاك غير مكتمل" : `مستهلك: ${totalAiConsumed.toLocaleString('ar-EG')} وحدة` }}
           sparklineData={[totalAiUnits * 0.6, totalAiUnits * 0.8, totalAiUnits]}
-        />
+        />}
       </StaggeredCardGrid>
 
       {/* Empty State Banner if no centers exist yet */}
@@ -344,7 +371,7 @@ export default function OwnerOverviewDashboard() {
             height={230}
             valueFormatter={(val) => `${val.toLocaleString('ar-EG')} ج.م`}
             emptyLabel="لا توجد سناتر أو اشتراكات مسجلة لعرض الرسم البياني"
-            data={centers.map((c) => ({
+            data={centers.filter(c => c.billingAmount !== null).map((c) => ({
               id: c.id,
               label: c.nameAr.replace(/^سنتر\s+/i, '').slice(0, 14),
               value: Number(c.billingAmount) || 0,
@@ -412,20 +439,20 @@ export default function OwnerOverviewDashboard() {
                     <td className="py-3 px-4">
                       <div className="font-bold text-foreground">{center.planNameAr}</div>
                       <div className="text-[11px] font-mono text-muted-foreground" dir="ltr">
-                        {center.billingAmount.toLocaleString('en-US')} EGP / {center.billingFrequency === 'annual' ? 'سنة' : 'شهر'}
+                        {center.billingAmount === null ? 'غير محدد' : center.billingAmount.toLocaleString('en-US') + ' ج.م' + (center.billingFrequency === 'annual' ? ' / سنة' : center.billingFrequency === 'monthly' ? ' / شهر' : '')}
                       </div>
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-bold text-foreground">
-                        {center.studentsCount.toLocaleString('ar-EG')} طالب
+                        {center.studentsCount?.toLocaleString('ar-EG') ?? '—'} طالب
                       </div>
                       <div className="text-[11px] text-muted-foreground">
-                        {center.branchesCount} فروع
+                        {center.branchesCount ?? '—'} فروع
                       </div>
                     </td>
                     <td className="py-3 px-4">
                       <Badge variant="outline" className="font-mono text-xs">
-                        {center.aiBalance} وحدة
+                        {center.aiBalance ?? '—'} وحدة
                       </Badge>
                     </td>
                     <td className="py-3 px-4">
