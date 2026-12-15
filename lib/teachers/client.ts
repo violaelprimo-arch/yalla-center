@@ -5,10 +5,25 @@ import { authorizedFetch, getFreshFirebaseIdToken, hasFirebaseWebConfig } from '
 import type { TeacherProfile } from './profile';
 
 export function demoTeacherKey(tenantId: string) {
-  return 'yc-teachers-v1:' + tenantId;
+  return 'yc-demo:teachers-v1:' + tenantId;
+}
+
+function assertDemoStorageAllowed() {
+  const mode = (process.env.DATA_PROVIDER_MODE || '').trim().toLowerCase();
+  if (
+    process.env.NODE_ENV === 'production' ||
+    mode === 'production' ||
+    mode === 'firebase'
+  ) {
+    throw new Error('التخزين المحلي غير متاح في بيئة الإنتاج');
+  }
 }
 
 export function readDemoTeacherProfiles(tenantId: string): TeacherProfile[] {
+  const mode = (process.env.DATA_PROVIDER_MODE || '').trim().toLowerCase();
+  if (process.env.NODE_ENV === 'production' || mode === 'production' || mode === 'firebase') {
+    return [];
+  }
   const raw = localStorage.getItem(demoTeacherKey(tenantId));
   if (!raw) return [];
   const records: TeacherProfile[] = JSON.parse(raw);
@@ -16,6 +31,7 @@ export function readDemoTeacherProfiles(tenantId: string): TeacherProfile[] {
 }
 
 export function writeDemoTeacherProfile(profile: TeacherProfile) {
+  assertDemoStorageAllowed();
   const records = readDemoTeacherProfiles(profile.tenantId);
   const previous = records.find(record => record.id === profile.id);
   if ((previous?.version ?? 0) + 1 !== profile.version) {

@@ -30,6 +30,10 @@ import {
   type StaffMembershipRecord,
   type VerifiedFirebaseToken,
 } from './server';
+import {
+  resolveFirebaseStorageBucket,
+  uploadAvatarToFirebaseStorage,
+} from '@/lib/storage/firebase-storage';
 
 export class TeacherServiceError extends Error {
   constructor(readonly status: number, message: string) {
@@ -196,6 +200,7 @@ export async function saveTeacherProfile(
   input: TeacherInput,
   password?: string,
   provision: (uid: string, email: string, password: string) => Promise<string | void> = provisionUsernameAccount,
+  callerAuth?: { uid: string; idToken: string },
 ): Promise<TeacherProfile> {
   const { tenant, store, dal } = context;
   const { path, previous, precondition } = await expectTeacher(context, id, version);
@@ -212,9 +217,31 @@ export async function saveTeacherProfile(
   }
   const cleanSubjectIds = input.subjectIds.filter(subjectId => subjects.has(subjectId));
 
+  let uploadedAvatarUrl: string | null =
+    input.avatarUrl !== undefined ? input.avatarUrl : (previous?.avatarUrl ?? null);
+
+  if (input.avatarData && input.avatarData.startsWith('data:image/')) {
+    const match = input.avatarData.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+    const firebaseBucket = callerAuth?.idToken ? await resolveFirebaseStorageBucket() : null;
+    if (match && firebaseBucket && callerAuth?.idToken && callerAuth?.uid) {
+      const contentType = match[1];
+      const ext = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
+      const bytes = Uint8Array.from(Buffer.from(match[2], 'base64'));
+      const objectKey = `teachers/${callerAuth.uid}/${tenant.id}/${id}/${Date.now()}.${ext}`;
+      uploadedAvatarUrl = await uploadAvatarToFirebaseStorage({
+        bucketName: firebaseBucket,
+        objectKey,
+        bytes,
+        contentType,
+        idToken: callerAuth.idToken,
+      });
+    }
+  }
+
   const profile: TeacherProfile = {
     ...input,
-    avatarUrl: input.avatarUrl !== undefined ? input.avatarUrl : (previous?.avatarUrl ?? null),
+    avatarData: null,
+    avatarUrl: uploadedAvatarUrl,
     email: input.email !== undefined ? input.email : (previous?.email ?? null),
     bio: input.bio !== undefined ? input.bio : (previous?.bio ?? null),
     stages: input.stages ?? previous?.stages ?? [],

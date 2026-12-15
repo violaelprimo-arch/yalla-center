@@ -1,12 +1,16 @@
 'use client';
 
-import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
+import React, { createContext, useContext, useState, useMemo, useEffect, useRef } from 'react';
 import { Tenant, Branch, User, UserRole } from '@/lib/dal/types';
 import { useMasterDataCatalog } from '@/lib/dal/master-data-client';
 import { useCenterGroups } from '@/lib/timetable/group-client';
 import { getDataProvider } from '@/lib/dal/factory';
 import { MockDataProvider } from '@/lib/dal/mock-data';
-import { useFirebaseAuthSession } from '@/lib/firebase/client';
+import {
+  clearAllClientSessionCaches,
+  setupSharedDeviceIdleWatcher,
+  useFirebaseAuthSession,
+} from '@/lib/firebase/client';
 
 export interface TenantContextType {
   tenant: Tenant;
@@ -77,10 +81,61 @@ export function TenantProvider({
   const [currentUser, setCurrentUser] = useState<User>(defaultInitialUser);
   const [isOwnerMode, setIsOwnerMode] = useState<boolean>(false);
   const authSession = useFirebaseAuthSession();
+  const lastAuthUidRef = useRef<string | null>(null);
+  const lastAuthTokenRef = useRef<string | null>(null);
+  const lastTenantIdRef = useRef<string | null>(tenant?.id || null);
 
-  // Synchronize live verified profile & role from server (/api/auth/me -> Firestore staff_memberships)
+  // Clear yc-* caches and Firestore cache when switching center
   useEffect(() => {
-    if (!authSession.user || !authSession.idToken) return;
+    if (lastTenantIdRef.current && tenant?.id && lastTenantIdRef.current !== tenant.id) {
+      lastTenantIdRef.current = tenant.id;
+      void clearAllClientSessionCaches({ preserveSharedFlag: true });
+    } else if (tenant?.id) {
+      lastTenantIdRef.current = tenant.id;
+    }
+  }, [tenant?.id]);
+
+  // Shared-device idle auto-logout watcher (e.g. reception terminals)
+  useEffect(() => {
+    if (isTestEnv) return;
+    return setupSharedDeviceIdleWatcher();
+  }, [isTestEnv, authSession.idToken]);
+
+  // Reset on sign-out or UID switch, and synchronize live verified profile & role from /api/auth/me
+  useEffect(() => {
+    if (!authSession.user && !authSession.idToken) {
+      if (!authSession.loading && !isTestEnv) {
+        lastAuthUidRef.current = null;
+        lastAuthTokenRef.current = null;
+        setIsOwnerMode(false);
+        setCurrentUser(defaultInitialUser);
+      }
+      return;
+    }
+
+    if (!authSession.idToken) {
+      return;
+    }
+
+    const nextUid = authSession.user?.uid || null;
+    const uidChanged =
+      Boolean(lastAuthUidRef.current && nextUid && lastAuthUidRef.current !== nextUid);
+    const tokenSwitchedWithoutUid =
+      Boolean(
+        !nextUid &&
+          lastAuthTokenRef.current &&
+          lastAuthTokenRef.current !== authSession.idToken
+      );
+
+    if (uidChanged || tokenSwitchedWithoutUid) {
+      void clearAllClientSessionCaches({ preserveSharedFlag: true });
+      setIsOwnerMode(false);
+      setCurrentUser(defaultInitialUser);
+    }
+
+    lastAuthUidRef.current = nextUid;
+    lastAuthTokenRef.current = authSession.idToken;
+
     let active = true;
 
     fetch('/api/auth/me', {
@@ -97,9 +152,13 @@ export function TenantProvider({
         setCurrentUser((prev) => ({
           ...prev,
           id: data.user.uid,
+          tenantId: data.user.tenantId || tenant.id,
           role: verifiedRole,
           fullName: data.user.displayName || prev.fullName,
-          email: data.user.email || prev.email,
+          email: data.user.email || undefined,
+          username: data.user.username || undefined,
+          phone: data.user.phone || undefined,
+          studentCode: data.user.studentCode || undefined,
         }));
       })
       .catch(() => {});
@@ -107,7 +166,7 @@ export function TenantProvider({
     return () => {
       active = false;
     };
-  }, [authSession.user, authSession.idToken]);
+  }, [authSession.loading, authSession.user, authSession.idToken, defaultInitialUser, isTestEnv, tenant.id]);
 
   const masterData = useMasterDataCatalog(
     tenant,

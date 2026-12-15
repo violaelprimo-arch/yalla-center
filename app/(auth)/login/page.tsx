@@ -27,26 +27,84 @@ import { BrandLogo } from '@/components/brand/brand-logo';
 import { Button } from '@/components/ui/button';
 import { AcademicAchievementIllustration } from '@/components/motion/educational-graphics';
 import {
+  applyAuthenticatedClientSession,
   getFirebaseClientServices,
+  performFullSignOut,
   signInFirebaseGoogle,
   signInFirebaseStaff,
   useFirebaseAuthSession,
 } from '@/lib/firebase/client';
 import { getArabicAuthErrorMessage } from '@/lib/firebase/errors';
+import { resolveSafeRedirectUrl } from '@/lib/auth/portal-routing';
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectParam = searchParams.get('redirect');
+  const reasonParam = searchParams.get('reason');
 
   const authSession = useFirebaseAuthSession();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [sharedDevice, setSharedDevice] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [activeSession, setActiveSession] = useState<{
+    displayName: string;
+    role: string;
+    destination: string;
+  } | null>(null);
+  const [switchingAccount, setSwitchingAccount] = useState(false);
+
+  // Detect already-authenticated active session
+  useEffect(() => {
+    if (authSession.loading) return;
+    if (!authSession.user && !authSession.idToken) {
+      setActiveSession(null);
+      return;
+    }
+
+    let active = true;
+    const headers: Record<string, string> = {};
+    if (authSession.idToken) {
+      headers.Authorization = `Bearer ${authSession.idToken}`;
+    }
+
+    fetch('/api/auth/me', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active) return;
+        if (data?.authenticated && data?.user) {
+          const destination = resolveSafeRedirectUrl(
+            redirectParam,
+            data.user.role,
+            data.tenant?.slug,
+            data.defaultRedirectUrl
+          );
+          setActiveSession({
+            displayName: data.user.displayName || data.user.email || 'المستخدم الحالي',
+            role: data.user.role,
+            destination,
+          });
+        } else {
+          setActiveSession(null);
+        }
+      })
+      .catch(() => {
+        if (active) setActiveSession(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authSession.loading, authSession.user, authSession.idToken, redirectParam]);
 
   // Password Reset Modal State
   const [isResetOpen, setIsResetOpen] = useState(false);
@@ -55,19 +113,37 @@ function LoginForm() {
   const [resetMsg, setResetMsg] = useState<string | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
 
+  const handleSwitchAccount = async () => {
+    setSwitchingAccount(true);
+    setErrorMsg(null);
+    try {
+      await performFullSignOut({ redirectTo: false });
+      setActiveSession(null);
+    } finally {
+      setSwitchingAccount(false);
+    }
+  };
+
   const handleAuthenticatedUser = async (idToken: string) => {
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
+        body: JSON.stringify({ idToken, sharedDevice }),
       });
       const data = await res.json();
       if (res.ok && data.authenticated && data.user && data.defaultRedirectUrl) {
-        if (typeof window !== 'undefined') {
-          sessionStorage.setItem('yc_id_token', idToken);
-        }
-        const destination = redirectParam || data.defaultRedirectUrl;
+        const services = getFirebaseClientServices();
+        applyAuthenticatedClientSession(
+          data.idToken || idToken,
+          services?.auth.currentUser ?? null
+        );
+        const destination = resolveSafeRedirectUrl(
+          redirectParam,
+          data.user.role,
+          data.tenant?.slug,
+          data.defaultRedirectUrl
+        );
         setSuccessMsg(`مرحبًا بك، ${data.user.displayName}. جارٍ تحويلك إلى بوابتك...`);
         router.replace(destination);
       } else {
@@ -92,12 +168,18 @@ function LoginForm() {
     setSuccessMsg(null);
 
     try {
+      if (authSession.user || authSession.idToken || activeSession) {
+        await performFullSignOut({ redirectTo: false });
+        setActiveSession(null);
+      }
+
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           identifier: identifier.trim(),
           password,
+          sharedDevice,
         }),
       });
 
@@ -113,18 +195,26 @@ function LoginForm() {
       // Successful server-side authentication
       if (data.user && data.defaultRedirectUrl) {
         if (data.idToken && typeof window !== 'undefined') {
-          sessionStorage.setItem('yc_id_token', data.idToken);
           if (data.user.email && password) {
             const services = getFirebaseClientServices();
             if (services) {
-              await signInFirebaseStaff(data.user.email, password).catch((clientErr) => {
+              await signInFirebaseStaff(data.user.email, password, { sharedDevice }).catch((clientErr) => {
                 console.warn('Client Firebase persistence sync skipped:', clientErr instanceof Error ? clientErr.message : 'unknown');
               });
             }
           }
+          applyAuthenticatedClientSession(
+            data.idToken,
+            getFirebaseClientServices()?.auth.currentUser ?? null
+          );
         }
         setSuccessMsg(`مرحبًا بك، ${data.user.displayName}. جارٍ تحويلك إلى بوابتك المعتمدة...`);
-        const destination = redirectParam || data.defaultRedirectUrl;
+        const destination = resolveSafeRedirectUrl(
+          redirectParam,
+          data.user.role,
+          data.tenant?.slug,
+          data.defaultRedirectUrl
+        );
         router.replace(destination);
       }
     } catch {
@@ -137,7 +227,11 @@ function LoginForm() {
     setGoogleBusy(true);
     setErrorMsg(null);
     try {
-      await signInFirebaseGoogle();
+      if (authSession.user || authSession.idToken || activeSession) {
+        await performFullSignOut({ redirectTo: false });
+        setActiveSession(null);
+      }
+      await signInFirebaseGoogle({ sharedDevice });
       const services = getFirebaseClientServices();
       const currentUser = services?.auth.currentUser;
       if (currentUser) {
@@ -217,6 +311,46 @@ function LoginForm() {
               سجّل الدخول بحسابك السحابي للوصول التلقائي إلى بوابتك وصلاحياتك المعتمدة.
             </p>
           </div>
+
+          {/* Active session banner */}
+          {activeSession && (
+            <div className="p-4 rounded-xl bg-brand-cyan-500/10 border border-brand-cyan-500/30 space-y-3">
+              <div className="text-xs text-foreground">
+                <p className="font-bold">أنت مسجل الدخول حالياً باسم: {activeSession.displayName}</p>
+                <p className="text-muted-foreground mt-0.5">
+                  يمكنك الانتقال مباشرة إلى بوابتك أو تسجيل الخروج لتبديل الحساب.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => router.replace(activeSession.destination)}
+                  className="bg-brand-cyan-600 hover:bg-brand-cyan-500 text-white text-xs font-bold"
+                >
+                  الانتقال إلى بوابتك
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleSwitchAccount}
+                  disabled={switchingAccount}
+                  className="text-xs font-semibold"
+                >
+                  {switchingAccount ? 'جارٍ تسجيل الخروج…' : 'تسجيل الخروج وتبديل الحساب'}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Idle timeout notice for shared devices */}
+          {reasonParam === 'idle' && !errorMsg && (
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>تم تسجيل الخروج تلقائياً بسبب الخمول على الجهاز المشترك حفاظاً على أمان البيانات.</span>
+            </div>
+          )}
 
           {/* Feedback messages */}
           {errorMsg && (
@@ -324,6 +458,22 @@ function LoginForm() {
                 </button>
               </div>
             </div>
+
+            {/* Shared Device Option (Session-only & Idle Auto-Logout) */}
+            <label className="flex items-start gap-2.5 p-3 rounded-xl border border-border bg-muted/30 hover:bg-muted/50 cursor-pointer transition-colors">
+              <input
+                type="checkbox"
+                checked={sharedDevice}
+                onChange={(e) => setSharedDevice(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-border text-brand-cyan-600 focus:ring-brand-cyan-500"
+              />
+              <span className="text-xs leading-relaxed">
+                <strong className="text-foreground block">جهاز مشترك (مخصص للاستقبال والأجهزة العامة)</strong>
+                <span className="text-[11px] text-muted-foreground">
+                  جلسة مؤقتة تنتهي بإغلاق المتصفح مع خروج تلقائي بعد 15 دقيقة من عدم النشاط ومسح الكاش.
+                </span>
+              </span>
+            </label>
 
             <Button
               type="submit"

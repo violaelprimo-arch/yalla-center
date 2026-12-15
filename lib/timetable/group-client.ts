@@ -70,9 +70,9 @@ function writeDemoData(key: string, data: object, label: string) {
 }
 
 export function readDemoSchedule(tenantId: string) {
-  const groupKey = `yc-center-groups-v1:${tenantId}`;
-  const roomKey = `yc-center-classrooms-v1:${tenantId}`;
-  const catalogKey = `yc-master-data-v1:${tenantId}`;
+  const groupKey = `yc-demo:center-groups-v1:${tenantId}`;
+  const roomKey = `yc-demo:center-classrooms-v1:${tenantId}`;
+  const catalogKey = `yc-demo:master-data-v1:${tenantId}`;
   const storage = window.localStorage;
   const groups = storage.getItem(groupKey);
   const rooms = storage.getItem(roomKey);
@@ -136,8 +136,8 @@ export function useCenterGroups(
   const demo = !isProduction && (!auth.configured || !token);
   const account = auth.user?.uid ?? token ?? (demo ? 'demo' : null);
   const { id: tenantId, slug } = tenant;
-  const key = `yc-center-groups-v1:${tenantId}`;
-  const roomsKey = `yc-center-classrooms-v1:${tenantId}`;
+  const key = `yc-demo:center-groups-v1:${tenantId}`;
+  const roomsKey = `yc-demo:center-classrooms-v1:${tenantId}`;
   const [state, setState] = useState<{
     tenantId: string;
     account: string | null;

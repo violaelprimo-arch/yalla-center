@@ -12,6 +12,7 @@ import {
   lookupSystemUsernameRecord,
   resolveUsernameCandidateEmails,
 } from '@/lib/auth/username-resolution';
+import { resolvePortalRouteForRole } from '@/lib/auth/portal-routing';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,10 +66,11 @@ export async function POST(req: NextRequest) {
       return reply({ error: 'بيانات الطلب غير صالحة' }, 400);
     }
 
-    const { identifier, password, idToken: googleIdToken } = body as {
+    const { identifier, password, idToken: googleIdToken, sharedDevice } = body as {
       identifier?: string;
       password?: string;
       idToken?: string;
+      sharedDevice?: boolean;
     };
 
     const dal = getDataProvider();
@@ -228,12 +230,34 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Enforce retired-username invalidation when logging in with a bare username
-    if (enteredUsername && store) {
+    if (role !== 'PLATFORM_OWNER' && activeTenant && activeTenant.isActive === false) {
+      return reply(
+        { error: 'تم إيقاف حساب السنتر التابع له هذا المستخدم. تواصل مع إدارة المنصة.' },
+        403
+      );
+    }
+
+    // Hydrate user profile metadata (phone, studentCode, username, fullName) safely
+    let userProfile: {
+      username?: string;
+      fullName?: string;
+      phone?: string;
+      studentCode?: string;
+      studentId?: string;
+    } | null = null;
+    if (store) {
       const activeStore = store;
       const [userDoc, teacherDoc] = await Promise.all([
-        activeStore.getDocument<{ username?: string }>(`users/${uid}`).catch(() => ({ exists: false as const })),
-        membership?.tenantId && membership?.teacherId
+        activeStore
+          .getDocument<{
+            username?: string;
+            fullName?: string;
+            phone?: string;
+            studentCode?: string;
+            studentId?: string;
+          }>(`users/${uid}`)
+          .catch(() => ({ exists: false as const })),
+        enteredUsername && membership?.tenantId && membership?.teacherId
           ? activeStore
               .getDocument<{ login?: { mode?: string; username?: string } }>(
                 `teacher_profiles/${membership.tenantId}~${membership.teacherId}`
@@ -241,48 +265,77 @@ export async function POST(req: NextRequest) {
               .catch(() => ({ exists: false as const }))
           : Promise.resolve({ exists: false as const }),
       ]);
-      const recordedUsername =
-        (teacherDoc.exists && teacherDoc.data?.login?.mode === 'username'
-          ? teacherDoc.data.login.username
-          : undefined) ||
-        (userDoc.exists ? userDoc.data?.username : undefined);
 
-      if (recordedUsername && recordedUsername.trim().toLowerCase() !== enteredUsername) {
-        return reply({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' }, 401);
+      if (userDoc.exists && userDoc.data) {
+        userProfile = userDoc.data;
+      }
+
+      // Enforce retired-username invalidation when logging in with a bare username
+      if (enteredUsername) {
+        const recordedUsername =
+          (teacherDoc.exists && teacherDoc.data?.login?.mode === 'username'
+            ? teacherDoc.data.login.username
+            : undefined) || userProfile?.username;
+
+        if (recordedUsername && recordedUsername.trim().toLowerCase() !== enteredUsername) {
+          return reply({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' }, 401);
+        }
+      }
+
+      // Student fallback lookup in center_students if phone/studentCode missing from users/{uid}
+      if (role === 'STUDENT' && activeTenant?.id && (!userProfile?.phone || !userProfile?.studentCode)) {
+        const linkedStudentId = membership?.studentId || userProfile?.studentId;
+        if (linkedStudentId) {
+          const stDoc = await activeStore
+            .getDocument<{ phone?: string; studentCode?: string; fullName?: string }>(
+              `center_students/${activeTenant.id}~${linkedStudentId}`
+            )
+            .catch(() => ({ exists: false as const }));
+          if (stDoc.exists && stDoc.data) {
+            userProfile = {
+              ...userProfile,
+              phone: userProfile?.phone || stDoc.data.phone,
+              studentCode: userProfile?.studentCode || stDoc.data.studentCode,
+              fullName: userProfile?.fullName || stDoc.data.fullName,
+            };
+          }
+        } else {
+          const stMatches = await activeStore
+            .queryCollection<{ phone?: string; studentCode?: string; fullName?: string }>('center_students', [
+              { fieldPath: 'tenantId', op: 'EQUAL', value: activeTenant.id },
+              { fieldPath: 'studentUid', op: 'EQUAL', value: uid },
+            ])
+            .catch(() => []);
+          const firstMatch = stMatches[0]?.data;
+          if (firstMatch) {
+            userProfile = {
+              ...userProfile,
+              phone: userProfile?.phone || firstMatch.phone,
+              studentCode: userProfile?.studentCode || firstMatch.studentCode,
+              fullName: userProfile?.fullName || firstMatch.fullName,
+            };
+          }
+        }
       }
     }
 
     const tenantSlug = activeTenant?.slug || '';
-
-    let defaultRedirectUrl = tenantSlug ? `/center/${tenantSlug}` : '/login';
-    if (role === 'PLATFORM_OWNER') {
-      defaultRedirectUrl = '/owner';
-    } else if (!tenantSlug) {
+    if (role !== 'PLATFORM_OWNER' && !tenantSlug) {
       return reply({ error: 'الحساب غير مرتبط بمركز تعليمي نشط' }, 403);
-    } else if (role === 'TEACHER') {
-      defaultRedirectUrl = `/teacher/${tenantSlug}`;
-    } else if (role === 'CENTER_ADMIN') {
-      defaultRedirectUrl = `/center/${tenantSlug}`;
-    } else if (role === 'BRANCH_MANAGER') {
-      defaultRedirectUrl = `/center/${tenantSlug}/branch`;
-    } else if (role === 'ACCOUNTANT') {
-      defaultRedirectUrl = `/center/${tenantSlug}/finance`;
-    } else if (role === 'RECEPTIONIST') {
-      defaultRedirectUrl = `/center/${tenantSlug}/reception`;
-    } else if (role === 'STUDENT') {
-      defaultRedirectUrl = `/center/${tenantSlug}/student-portal`;
-    } else if (role === 'PARENT') {
-      defaultRedirectUrl = `/center/${tenantSlug}/parent-portal`;
     }
+
+    const defaultRedirectUrl = resolvePortalRouteForRole(role, tenantSlug);
 
     const isProd = process.env.NODE_ENV === 'production';
     const cookieMaxAge = 86400 * 30;
+    const isSharedDevice = sharedDevice === true;
+    const maxAgeAttr = isSharedDevice ? '' : `; Max-Age=${cookieMaxAge}`;
     const secureAttr = isProd ? '; Secure' : '';
 
     // Store ONLY the cryptographically verified Firebase ID token in an HttpOnly cookie.
     // Never rely on client-editable yc_role / yc_tenant / yc_user_id cookies for authorization.
     const cookieHeaders = [
-      `yc_token=${idToken}; Path=/; Max-Age=${cookieMaxAge}; HttpOnly; SameSite=Lax${secureAttr}`,
+      `yc_token=${idToken}; Path=/${maxAgeAttr}; HttpOnly; SameSite=Lax${secureAttr}`,
       `yc_role=; Path=/; Max-Age=0; SameSite=Lax`,
       `yc_tenant=; Path=/; Max-Age=0; SameSite=Lax`,
       `yc_user_id=; Path=/; Max-Age=0; SameSite=Lax`,
@@ -295,8 +348,17 @@ export async function POST(req: NextRequest) {
         user: {
           uid,
           email: authenticatedEmail,
-          displayName: displayName || membership?.displayName || authenticatedEmail.split('@')[0],
+          displayName:
+            userProfile?.fullName ||
+            displayName ||
+            membership?.displayName ||
+            authenticatedEmail.split('@')[0],
           role,
+          tenantId: membership?.tenantId || activeTenant?.id || undefined,
+          tenantSlug: tenantSlug || undefined,
+          username: userProfile?.username || undefined,
+          phone: userProfile?.phone || undefined,
+          studentCode: userProfile?.studentCode || undefined,
         },
         tenant: activeTenant
           ? {

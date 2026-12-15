@@ -1,6 +1,6 @@
 import { INITIAL_SEEDED_DATA, type MockDataProvider } from './mock-data';
 
-const key = 'yc-demo-operations-v1';
+const key = 'yc-demo:operations-v1';
 const fields = [
   'users', 'enrollments', 'invoices', 'payments', 'sessions', 'attendance', 'teacherPayroll',
   'teacherAdvances', 'cashierShifts', 'expenses',
@@ -8,6 +8,14 @@ const fields = [
 type DemoOperations = Pick<MockDataProvider, typeof fields[number] | 'teacherRates'>;
 
 export function attachDemoOperations(provider: MockDataProvider, storage: Storage) {
+  const mode = (process.env.DATA_PROVIDER_MODE || '').trim().toLowerCase();
+  if (
+    process.env.NODE_ENV === 'production' ||
+    mode === 'production' ||
+    mode === 'firebase'
+  ) {
+    return;
+  }
   const snapshot = (): DemoOperations => ({
     users: provider.users, enrollments: provider.enrollments, invoices: provider.invoices, payments: provider.payments,
     sessions: provider.sessions,

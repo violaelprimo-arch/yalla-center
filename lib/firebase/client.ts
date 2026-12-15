@@ -10,6 +10,7 @@ import {
 } from 'firebase/app-check';
 import {
   browserLocalPersistence,
+  browserSessionPersistence,
   getAuth,
   GoogleAuthProvider,
   indexedDBLocalPersistence,
@@ -22,7 +23,7 @@ import {
   type Auth,
   type User as FirebaseUser,
 } from 'firebase/auth';
-import type { Firestore } from 'firebase/firestore';
+import { clearIndexedDbPersistence, type Firestore } from 'firebase/firestore';
 import type { LessonExamRecord, LessonGradeRecord } from '@/lib/attendance/lesson-scores';
 
 export interface FirebaseWebConfig {
@@ -196,7 +197,68 @@ let lastSyncedSessionMeta: { role?: string; tenantSlug?: string } | null = null;
 let inFlightCookieSync: Promise<{ ok: boolean; role?: string; tenantSlug?: string }> | null = null;
 let inFlightCookieSyncToken = '';
 
-export function ensureFirebasePersistence(auth: Auth): Promise<void> {
+export const SHARED_DEVICE_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+
+export function isSharedDeviceSession(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return sessionStorage.getItem('yc_shared_device') === '1';
+  } catch {
+    return false;
+  }
+}
+
+export async function clearAllClientSessionCaches(options?: { preserveSharedFlag?: boolean }): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    const lsKeys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (k && (k.startsWith('yc-') || k.startsWith('yc_'))) {
+        lsKeys.push(k);
+      }
+    }
+    for (const k of lsKeys) {
+      window.localStorage.removeItem(k);
+    }
+  } catch {}
+
+  try {
+    const ssKeys: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const k = window.sessionStorage.key(i);
+      if (k && (k.startsWith('yc-') || k.startsWith('yc_'))) {
+        if (options?.preserveSharedFlag && k === 'yc_shared_device') continue;
+        ssKeys.push(k);
+      }
+    }
+    for (const k of ssKeys) {
+      window.sessionStorage.removeItem(k);
+    }
+  } catch {}
+
+  if (cachedDb) {
+    const dbToClear = cachedDb;
+    cachedDb = null;
+    await clearIndexedDbPersistence(dbToClear).catch(() => {});
+  }
+
+  try {
+    if (typeof indexedDB !== 'undefined' && typeof indexedDB.databases === 'function') {
+      const dbs = await indexedDB.databases();
+      for (const dbInfo of dbs) {
+        if (dbInfo.name && (dbInfo.name.startsWith('firestore/') || dbInfo.name.startsWith('yc-'))) {
+          indexedDB.deleteDatabase(dbInfo.name);
+        }
+      }
+    }
+  } catch {}
+}
+
+export function ensureFirebasePersistence(auth: Auth, sharedDevice = isSharedDeviceSession()): Promise<void> {
+  if (sharedDevice) {
+    return setPersistence(auth, browserSessionPersistence).catch(() => {});
+  }
   const existing = persistenceReadyMap.get(auth);
   if (existing) return existing;
   const promise = (async () => {
@@ -305,7 +367,11 @@ export function applyAuthenticatedClientSession(
   void syncServerAuthSession(idToken);
 }
 
-export async function signInFirebaseStaff(email: string, password: string): Promise<{
+export async function signInFirebaseStaff(
+  email: string,
+  password: string,
+  options?: { sharedDevice?: boolean }
+): Promise<{
   user: FirebaseUser;
   idToken: string;
 }> {
@@ -313,7 +379,14 @@ export async function signInFirebaseStaff(email: string, password: string): Prom
   if (!services) {
     throw new Error('إعدادات Firebase Web غير مكتملة في البيئة الحالية');
   }
-  await ensureFirebasePersistence(services.auth);
+  const sharedDevice = Boolean(options?.sharedDevice);
+  if (typeof window !== 'undefined') {
+    try {
+      if (sharedDevice) sessionStorage.setItem('yc_shared_device', '1');
+      else sessionStorage.removeItem('yc_shared_device');
+    } catch {}
+  }
+  await ensureFirebasePersistence(services.auth, sharedDevice);
   const credential = await signInWithEmailAndPassword(services.auth, email.trim(), password);
   const idToken = await credential.user.getIdToken(true);
   if (typeof window !== 'undefined') {
@@ -332,10 +405,17 @@ export async function signInFirebaseStaff(email: string, password: string): Prom
   return { user: credential.user, idToken };
 }
 
-export async function signInFirebaseGoogle(): Promise<void> {
+export async function signInFirebaseGoogle(options?: { sharedDevice?: boolean }): Promise<void> {
   const services = getFirebaseClientServices();
   if (!services) throw new Error('إعدادات Firebase Web غير مكتملة');
-  await ensureFirebasePersistence(services.auth);
+  const sharedDevice = Boolean(options?.sharedDevice);
+  if (typeof window !== 'undefined') {
+    try {
+      if (sharedDevice) sessionStorage.setItem('yc_shared_device', '1');
+      else sessionStorage.removeItem('yc_shared_device');
+    } catch {}
+  }
+  await ensureFirebasePersistence(services.auth, sharedDevice);
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   const credential = await signInWithPopup(services.auth, provider);
@@ -355,6 +435,34 @@ export async function signInFirebaseGoogle(): Promise<void> {
   broadcastAuthEvent({ type: 'TOKEN_UPDATED', idToken });
 }
 
+export function setupSharedDeviceIdleWatcher(onIdleTimeout?: () => void): () => void {
+  if (typeof window === 'undefined' || !isSharedDeviceSession()) {
+    return () => {};
+  }
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const reset = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (onIdleTimeout) {
+        onIdleTimeout();
+      } else {
+        void performFullSignOut({ redirectTo: '/login?reason=idle' });
+      }
+    }, SHARED_DEVICE_IDLE_TIMEOUT_MS);
+  };
+  const events: Array<keyof WindowEventMap> = ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'];
+  for (const ev of events) {
+    window.addEventListener(ev, reset, { passive: true });
+  }
+  reset();
+  return () => {
+    if (timer) clearTimeout(timer);
+    for (const ev of events) {
+      window.removeEventListener(ev, reset);
+    }
+  };
+}
+
 export interface PerformFullSignOutOptions {
   navigate?: (url: string) => void;
   redirectTo?: string | false;
@@ -367,17 +475,19 @@ export async function performFullSignOut(
   lastSyncedSessionMeta = null;
   clearRefreshTimer();
 
-  // Synchronously clear session token & client cookies BEFORE Firebase signOut
+  // Synchronously clear session token, yc-* caches & client cookies BEFORE Firebase signOut
   // so onIdTokenChanged(null) cannot resurrect a stale fallback token.
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.removeItem('yc_id_token');
+      sessionStorage.removeItem('yc_shared_device');
       document.cookie = 'yc_token=; path=/; max-age=0; SameSite=Lax';
       document.cookie = 'yc_role=; path=/; max-age=0; SameSite=Lax';
       document.cookie = 'yc_tenant=; path=/; max-age=0; SameSite=Lax';
       document.cookie = 'yc_user_id=; path=/; max-age=0; SameSite=Lax';
     } catch {}
   }
+  await clearAllClientSessionCaches().catch(() => {});
 
   setSharedAuthSnapshot({ loading: false, user: null, idToken: null, error: null });
   broadcastAuthEvent({ type: 'SIGNED_OUT' });

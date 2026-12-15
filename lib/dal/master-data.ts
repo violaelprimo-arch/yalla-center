@@ -22,7 +22,7 @@ export class MasterDataError extends Error {
 export const catalogRevisionId = '__catalog_revision';
 
 export function masterDataStorageKey(tenantId: string) {
-  return `yc-master-data-v1:${tenantId}`;
+  return `yc-demo:master-data-v1:${tenantId}`;
 }
 
 const id = z.string().min(1).max(200).regex(/^[a-zA-Z0-9_-]+$/, 'المعرّف غير صالح')

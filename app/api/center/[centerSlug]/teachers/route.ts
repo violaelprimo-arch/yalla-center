@@ -37,7 +37,7 @@ async function authorize(req: NextRequest, centerSlug: string) {
   const tenant = await dal.getTenantBySlug(centerSlug);
   if (!tenant?.isActive) throw new TeacherServiceError(404, 'السنتر غير متاح');
   const store = await createServerFirestoreStore({ callerIdToken: idToken, requireServiceAccount: false });
-  return { token, context: { dal, tenant, store } };
+  return { idToken, token, context: { dal, tenant, store } };
 }
 
 function errorReply(error: unknown) {
@@ -103,7 +103,7 @@ export async function GET(req: NextRequest, { params }: Params) {
 export async function POST(req: NextRequest, { params }: Params) {
   try {
     const { centerSlug } = await Promise.resolve(params);
-    const { token, context } = await authorize(req, centerSlug);
+    const { idToken, token, context } = await authorize(req, centerSlug);
     const body = mutation.safeParse(await req.json().catch(() => null));
     if (!body.success) return reply({ message: body.error.issues[0].message }, 400);
     const input = body.data;
@@ -116,7 +116,17 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (input.action === 'archive') {
       return reply({ profile: await archiveTeacherProfile(context, input.id, input.version) });
     }
-    return reply({ profile: await saveTeacherProfile(context, input.id, input.version, input.input, input.password) });
+    return reply({
+      profile: await saveTeacherProfile(
+        context,
+        input.id,
+        input.version,
+        input.input,
+        input.password,
+        undefined,
+        { uid: token.uid, idToken }
+      ),
+    });
   } catch (error) {
     return errorReply(error);
   }
