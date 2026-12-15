@@ -23,7 +23,7 @@ import {
   type Auth,
   type User as FirebaseUser,
 } from 'firebase/auth';
-import { clearIndexedDbPersistence, type Firestore } from 'firebase/firestore';
+import type { Firestore } from 'firebase/firestore';
 import type { LessonExamRecord, LessonGradeRecord } from '@/lib/attendance/lesson-scores';
 
 export interface FirebaseWebConfig {
@@ -240,7 +240,10 @@ export async function clearAllClientSessionCaches(options?: { preserveSharedFlag
   if (cachedDb) {
     const dbToClear = cachedDb;
     cachedDb = null;
-    await clearIndexedDbPersistence(dbToClear).catch(() => {});
+    try {
+      const { clearIndexedDbPersistence } = await import('firebase/firestore');
+      await clearIndexedDbPersistence(dbToClear);
+    } catch {}
   }
 
   try {
