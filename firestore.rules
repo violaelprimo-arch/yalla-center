@@ -21,12 +21,13 @@ rules_version = '2';
 // Document ID: {uid} (Firebase Auth UID)
 // Fields:
 //   - uid: string (required) - Firebase Auth UID
-//   - email: string (optional) - Staff email address
-//   - displayName: string (optional) - Staff display name
-//   - role: string (required) - PLATFORM_OWNER, CENTER_ADMIN, BRANCH_MANAGER, RECEPTIONIST, ACCOUNTANT, TEACHER
+//   - email: string (optional) - Staff/account email address
+//   - displayName: string (optional) - Account display name
+//   - role: string (required) - PLATFORM_OWNER, CENTER_ADMIN, BRANCH_MANAGER, RECEPTIONIST, ACCOUNTANT, TEACHER, STUDENT, PARENT
 //   - tenantId: string (required) - Associated center/tenant identifier
 //   - branchIds: list (optional) - Authorized branch IDs (empty or omitted means all branches)
 //   - teacherId: string (optional) - Link to teacher record if role == 'TEACHER'
+//   - studentId: string (optional) - Link to center_students record if role == 'STUDENT'
 //   - isActive: bool (required) - Whether account is active
 //
 // Collection: master_stages
@@ -482,7 +483,16 @@ service cloud.firestore {
     }
 
     function isActiveStaff() {
-      return hasStaffDoc() && staffDoc().isActive == true;
+      return hasStaffDoc() &&
+        staffDoc().isActive == true &&
+        staffDoc().role in [
+          'PLATFORM_OWNER',
+          'CENTER_ADMIN',
+          'BRANCH_MANAGER',
+          'RECEPTIONIST',
+          'ACCOUNTANT',
+          'TEACHER'
+        ];
     }
 
     function staffRole() {
@@ -512,7 +522,7 @@ service cloud.firestore {
     }
 
     function matchesBranch(branchId) {
-      return staffRole() == 'PLATFORM_OWNER' ||
+      return isPlatformOwner() ||
         staffRole() == 'CENTER_ADMIN' ||
         !('branchIds' in staffDoc()) ||
         staffDoc().branchIds.size() == 0 ||
@@ -539,6 +549,10 @@ service cloud.firestore {
     // Role-based authorization helpers
     function isStaffMember(tenantId) {
       return isPlatformOwner() || (isActiveStaff() && matchesTenant(tenantId));
+    }
+
+    function isNonTeacherStaff(tenantId) {
+      return isPlatformOwner() || (isActiveStaff() && matchesTenant(tenantId) && staffRole() != 'TEACHER');
     }
 
     function isCenterAdmin(tenantId) {
@@ -596,7 +610,38 @@ service cloud.firestore {
       return isSignedIn() && (
         ('studentUid' in data && data.studentUid == request.auth.uid) ||
         ('studentId' in data && data.studentId == request.auth.uid) ||
-        ('id' in data && data.id == request.auth.uid)
+        ('id' in data && data.id == request.auth.uid) ||
+        (hasStaffDoc() &&
+          staffDoc().isActive == true &&
+          staffDoc().role == 'STUDENT' &&
+          'tenantId' in data &&
+          staffDoc().tenantId == data.tenantId &&
+          'studentId' in staffDoc() && (
+            ('studentId' in data && data.studentId == staffDoc().studentId) ||
+            ('id' in data && data.id == staffDoc().studentId)
+          ))
+      );
+    }
+
+    function isParentOwner(data) {
+      return isSignedIn() && (
+        ('parentUid' in data && data.parentUid == request.auth.uid) ||
+        ('guardianUid' in data && data.guardianUid == request.auth.uid) ||
+        (hasStaffDoc() &&
+          staffDoc().isActive == true &&
+          staffDoc().role == 'PARENT' &&
+          'tenantId' in data &&
+          staffDoc().tenantId == data.tenantId && (
+            ('studentId' in staffDoc() && (
+              ('studentId' in data && data.studentId == staffDoc().studentId) ||
+              ('id' in data && data.id == staffDoc().studentId)
+            )) ||
+            ('studentIds' in staffDoc() &&
+              staffDoc().studentIds is list && (
+                ('studentId' in data && data.studentId in staffDoc().studentIds) ||
+                ('id' in data && data.id in staffDoc().studentIds)
+              ))
+          ))
       );
     }
 
@@ -767,6 +812,8 @@ service cloud.firestore {
         'tenantId',
         'branchIds',
         'teacherId',
+        'studentId',
+        'studentIds',
         'isActive',
         'createdAt',
         'updatedAt'
@@ -777,7 +824,9 @@ service cloud.firestore {
         'BRANCH_MANAGER',
         'RECEPTIONIST',
         'ACCOUNTANT',
-        'TEACHER'
+        'TEACHER',
+        'STUDENT',
+        'PARENT'
       ];
       return data.keys().hasAll(['uid', 'role', 'tenantId', 'isActive']) &&
         data.keys().hasOnly(allowedKeys) &&
@@ -795,6 +844,8 @@ service cloud.firestore {
         (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 200)) &&
         (!('branchIds' in data) || (data.branchIds is list && data.branchIds.size() <= 100)) &&
         (!('teacherId' in data) || data.teacherId == null || (data.teacherId is string && data.teacherId.size() <= 128)) &&
+        (!('studentId' in data) || data.studentId == null || (data.studentId is string && data.studentId.size() <= 128)) &&
+        (!('studentIds' in data) || (data.studentIds is list && data.studentIds.size() <= 50)) &&
         (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64) || data.createdAt is timestamp) &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64) || data.updatedAt is timestamp);
     }
@@ -1120,6 +1171,7 @@ service cloud.firestore {
         (!('timesUsed' in data) || (data.timesUsed is number && data.timesUsed >= 0 && data.timesUsed <= 1000)) &&
         data.status is string && data.status in validStatuses &&
         (!('studentId' in data) || data.studentId == null || (data.studentId is string && data.studentId.size() <= 128)) &&
+        (!('studentIds' in data) || (data.studentIds is list && data.studentIds.size() <= 50)) &&
         (!('studentName' in data) || data.studentName == null || (data.studentName is string && data.studentName.size() <= 200)) &&
         (!('redeemedByStudentId' in data) || data.redeemedByStudentId == null || (data.redeemedByStudentId is string && data.redeemedByStudentId.size() <= 128)) &&
         (!('redeemedByStudentName' in data) || data.redeemedByStudentName == null || (data.redeemedByStudentName is string && data.redeemedByStudentName.size() <= 200)) &&
@@ -1280,7 +1332,14 @@ service cloud.firestore {
 
     // 5. Lesson exam definitions (totalMarks shared once per exam per session)
     match /lesson_exams/{examId} {
-      allow read: if isActiveStaff() && matchesTenant(resource.data.tenantId) && matchesBranch(resource.data.branchId);
+      allow read: if (isNonTeacherStaff(resource.data.tenantId) && matchesBranch(resource.data.branchId)) || (
+        isActiveStaff() &&
+        matchesTenant(resource.data.tenantId) &&
+        matchesBranch(resource.data.branchId) &&
+        staffRole() == 'TEACHER' &&
+        'teacherId' in resource.data &&
+        matchesTeacher(resource.data.teacherId)
+      );
       allow create: if isAuthorizedStaff(
           request.resource.data.tenantId,
           request.resource.data.branchId,
@@ -1313,14 +1372,16 @@ service cloud.firestore {
     // 6. Student lesson grades: unique deterministic key ${examId}_${studentId}
     match /lesson_grades/{gradeId} {
       allow read: if (
-        isActiveStaff() &&
-        matchesTenant(resource.data.tenantId) &&
+        isNonTeacherStaff(resource.data.tenantId) &&
         matchesBranch(resource.data.branchId)
       ) || (
-        isSignedIn() &&
-        'studentUid' in resource.data &&
-        resource.data.studentUid == request.auth.uid
-      );
+        isActiveStaff() &&
+        matchesTenant(resource.data.tenantId) &&
+        matchesBranch(resource.data.branchId) &&
+        staffRole() == 'TEACHER' &&
+        'teacherId' in resource.data &&
+        matchesTeacher(resource.data.teacherId)
+      ) || isStudentOwner(resource.data) || isParentOwner(resource.data);
 
       allow create: if isAuthorizedStaff(
           request.resource.data.tenantId,
@@ -1369,9 +1430,17 @@ service cloud.firestore {
 
     // 7. Immutable grade audit trail
     match /lesson_grade_audits/{auditId} {
-      allow read: if isActiveStaff() &&
+      allow read: if (
+        isNonTeacherStaff(resource.data.tenantId) &&
+        matchesBranch(resource.data.branchId)
+      ) || (
+        isActiveStaff() &&
         matchesTenant(resource.data.tenantId) &&
-        matchesBranch(resource.data.branchId);
+        matchesBranch(resource.data.branchId) &&
+        staffRole() == 'TEACHER' &&
+        'teacherId' in resource.data &&
+        matchesTeacher(resource.data.teacherId)
+      );
       allow create: if isAuthorizedStaff(
           request.resource.data.tenantId,
           request.resource.data.branchId,
@@ -1395,7 +1464,13 @@ service cloud.firestore {
 
     // 8. Center study groups
     match /center_groups/{groupId} {
-      allow read: if isStaffMember(resource.data.tenantId);
+      allow read: if isNonTeacherStaff(resource.data.tenantId) || (
+        isActiveStaff() &&
+        matchesTenant(resource.data.tenantId) &&
+        staffRole() == 'TEACHER' &&
+        'teacherId' in resource.data &&
+        matchesTeacher(resource.data.teacherId)
+      );
       allow create: if isCenterAdmin(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
         request.resource.data.nameAr is string;
@@ -1419,11 +1494,7 @@ service cloud.firestore {
 
     // 10. Teacher contractual profiles and login keys
     match /teacher_profiles/{profileId} {
-      allow read: if isStaffMember(resource.data.tenantId) ||
-        (isSignedIn() && (
-          resource.data.id == request.auth.uid ||
-          ('uid' in resource.data && resource.data.uid == request.auth.uid)
-        ));
+      allow read: if isNonTeacherStaff(resource.data.tenantId) || isTeacherProfileOwner(resource.data);
       allow create: if (isPlatformOwner() || isCenterAdmin(request.resource.data.tenantId)) &&
         isValidTenantId(request.resource.data.tenantId) &&
         request.resource.data.fullName is string;
@@ -1464,7 +1535,17 @@ service cloud.firestore {
 
     // 12. Center students directory
     match /center_students/{studentId} {
-      allow read: if isStaffMember(resource.data.tenantId) || isStudentOwner(resource.data);
+      allow read: if isNonTeacherStaff(resource.data.tenantId) || (
+        isActiveStaff() &&
+        matchesTenant(resource.data.tenantId) &&
+        staffRole() == 'TEACHER' && (
+          ('teacherId' in resource.data && matchesTeacher(resource.data.teacherId)) ||
+          ('teacherIds' in resource.data && (
+            ('teacherId' in staffDoc() && staffDoc().teacherId in resource.data.teacherIds) ||
+            request.auth.uid in resource.data.teacherIds
+          ))
+        )
+      ) || isStudentOwner(resource.data) || isParentOwner(resource.data);
       allow create: if isStudentOpsStaff(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
         request.resource.data.fullName is string;
@@ -1476,7 +1557,16 @@ service cloud.firestore {
 
     // 13. Center student enrollments
     match /center_enrollments/{enrollmentId} {
-      allow read: if isStaffMember(resource.data.tenantId) || isStudentOwner(resource.data);
+      allow read: if isNonTeacherStaff(resource.data.tenantId) || (
+        isActiveStaff() &&
+        matchesTenant(resource.data.tenantId) &&
+        staffRole() == 'TEACHER' && (
+          ('teacherId' in resource.data && matchesTeacher(resource.data.teacherId)) ||
+          ('groupId' in resource.data &&
+            exists(/databases/$(database)/documents/center_groups/$(resource.data.groupId)) &&
+            matchesTeacher(get(/databases/$(database)/documents/center_groups/$(resource.data.groupId)).data.teacherId))
+        )
+      ) || isStudentOwner(resource.data) || isParentOwner(resource.data);
       allow create: if isStudentOpsStaff(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
         request.resource.data.studentId is string &&
@@ -1490,7 +1580,13 @@ service cloud.firestore {
 
     // 14. Center class sessions
     match /center_sessions/{sessionId} {
-      allow read: if isStaffMember(resource.data.tenantId);
+      allow read: if isNonTeacherStaff(resource.data.tenantId) || (
+        isActiveStaff() &&
+        matchesTenant(resource.data.tenantId) &&
+        staffRole() == 'TEACHER' &&
+        'teacherId' in resource.data &&
+        matchesTeacher(resource.data.teacherId)
+      );
       allow create: if isStaffMember(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
         isSessionAllowedRole() &&
@@ -1506,7 +1602,16 @@ service cloud.firestore {
 
     // 15. Center session attendance
     match /center_attendance/{attendanceId} {
-      allow read: if isStaffMember(resource.data.tenantId) || isStudentOwner(resource.data);
+      allow read: if isNonTeacherStaff(resource.data.tenantId) || (
+        isActiveStaff() &&
+        matchesTenant(resource.data.tenantId) &&
+        staffRole() == 'TEACHER' && (
+          ('teacherId' in resource.data && matchesTeacher(resource.data.teacherId)) ||
+          ('groupId' in resource.data &&
+            exists(/databases/$(database)/documents/center_groups/$(resource.data.groupId)) &&
+            matchesTeacher(get(/databases/$(database)/documents/center_groups/$(resource.data.groupId)).data.teacherId))
+        )
+      ) || isStudentOwner(resource.data) || isParentOwner(resource.data);
       allow create: if isStaffMember(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
         isSessionAllowedRole() &&
@@ -1522,57 +1627,63 @@ service cloud.firestore {
 
     // 16. Invoices & Payments
     match /center_invoices/{invoiceId} {
-      allow read: if isStaffMember(resource.data.tenantId) || isStudentOwner(resource.data);
-      allow create: if isFinanceStaff(request.resource.data.tenantId) &&
+      allow read: if isTeacherFinanceManager(resource.data.tenantId) || isStudentOwner(resource.data) || isParentOwner(resource.data);
+      allow create: if isTeacherFinanceManager(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
         request.resource.data.studentId is string &&
         request.resource.data.totalAmount is number;
-      allow update: if isFinanceStaff(resource.data.tenantId) &&
+      allow update: if isTeacherFinanceManager(resource.data.tenantId) &&
         request.resource.data.tenantId == resource.data.tenantId &&
         request.resource.data.studentId == resource.data.studentId;
-      allow delete: if isCenterAdmin(resource.data.tenantId);
+      allow delete: if isPlatformOwner() || isCenterAdmin(resource.data.tenantId);
     }
 
     match /center_payments/{paymentId} {
-      allow read: if isStaffMember(resource.data.tenantId) || isStudentOwner(resource.data);
-      allow create: if isFinanceStaff(request.resource.data.tenantId) &&
+      allow read: if isTeacherFinanceManager(resource.data.tenantId) || isStudentOwner(resource.data) || isParentOwner(resource.data);
+      allow create: if isTeacherFinanceManager(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
         request.resource.data.amountPaid is number &&
         request.resource.data.amountPaid >= 0;
-      allow update: if isFinanceStaff(resource.data.tenantId) &&
+      allow update: if isTeacherFinanceManager(resource.data.tenantId) &&
         request.resource.data.tenantId == resource.data.tenantId &&
         request.resource.data.amountPaid is number &&
         request.resource.data.amountPaid >= 0;
-      allow delete: if isCenterAdmin(resource.data.tenantId);
+      allow delete: if isPlatformOwner() || isCenterAdmin(resource.data.tenantId);
     }
 
     // 17. Expenses & Cashier Shifts
     match /center_expenses/{expenseId} {
-      allow read: if isStaffMember(resource.data.tenantId);
-      allow create: if isFinanceStaff(request.resource.data.tenantId) &&
+      allow read: if isTeacherFinanceManager(resource.data.tenantId);
+      allow create: if isTeacherFinanceManager(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
         request.resource.data.amount is number &&
         request.resource.data.amount >= 0;
-      allow update: if isFinanceStaff(resource.data.tenantId) &&
+      allow update: if isTeacherFinanceManager(resource.data.tenantId) &&
         request.resource.data.tenantId == resource.data.tenantId &&
         request.resource.data.amount is number &&
         request.resource.data.amount >= 0;
-      allow delete: if isCenterAdmin(resource.data.tenantId);
+      allow delete: if isPlatformOwner() || isCenterAdmin(resource.data.tenantId);
     }
 
     match /center_shifts/{shiftId} {
-      allow read: if isStaffMember(resource.data.tenantId);
-      allow create: if isFinanceStaff(request.resource.data.tenantId) &&
+      allow read: if isTeacherFinanceManager(resource.data.tenantId);
+      allow create: if isTeacherFinanceManager(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
         request.resource.data.cashierUserId is string;
-      allow update: if isFinanceStaff(resource.data.tenantId) &&
+      allow update: if isTeacherFinanceManager(resource.data.tenantId) &&
         request.resource.data.tenantId == resource.data.tenantId;
-      allow delete: if isCenterAdmin(resource.data.tenantId);
+      allow delete: if isPlatformOwner() || isCenterAdmin(resource.data.tenantId);
     }
 
     // 18. Comprehensive Exams & Submissions
     match /comprehensive_exams/{examId} {
-      allow read: if isStaffMember(resource.data.tenantId);
+      allow read: if isNonTeacherStaff(resource.data.tenantId) || (
+        isActiveStaff() &&
+        matchesTenant(resource.data.tenantId) &&
+        staffRole() == 'TEACHER' &&
+        'teacherId' in resource.data &&
+        matchesTeacher(resource.data.teacherId)
+      );
       allow create: if isStaffMember(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
         isSessionAllowedRole() &&
@@ -1584,7 +1695,13 @@ service cloud.firestore {
     }
 
     match /exam_submissions/{submissionId} {
-      allow read: if isStaffMember(resource.data.tenantId) || isStudentOwner(resource.data);
+      allow read: if isNonTeacherStaff(resource.data.tenantId) || (
+        isActiveStaff() &&
+        matchesTenant(resource.data.tenantId) &&
+        staffRole() == 'TEACHER' &&
+        'teacherId' in resource.data &&
+        matchesTeacher(resource.data.teacherId)
+      ) || isStudentOwner(resource.data) || isParentOwner(resource.data);
       allow create: if (
           isStaffMember(request.resource.data.tenantId) ||
           isStudentOwner(request.resource.data)
@@ -1618,7 +1735,13 @@ service cloud.firestore {
     }
 
     match /teacher_extra_sessions/{requestId} {
-      allow read: if isStaffMember(resource.data.tenantId);
+      allow read: if isNonTeacherStaff(resource.data.tenantId) || (
+        isActiveStaff() &&
+        matchesTenant(resource.data.tenantId) &&
+        staffRole() == 'TEACHER' &&
+        'teacherId' in resource.data &&
+        matchesTeacher(resource.data.teacherId)
+      );
       allow create: if isStaffMember(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
         isSessionAllowedRole() &&
@@ -1814,6 +1937,10 @@ service cloud.firestore {
         isSignedIn() && (
           resource.data.isPublished == true ||
           ('status' in resource.data && resource.data.status == 'published')
+        ) && (
+          (hasStaffDoc() && staffDoc().isActive == true && staffDoc().tenantId == resource.data.tenantId) ||
+          (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.tenantId == resource.data.tenantId)
         )
       );
 

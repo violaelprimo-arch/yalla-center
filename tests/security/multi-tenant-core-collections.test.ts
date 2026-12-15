@@ -101,8 +101,8 @@ describe('Multi-Tenant Core Collections Security Rules Invariants', () => {
     expect(rules).toContain('function isFinanceStaff(tenantId)');
     expect(rules).toContain('function isSessionAllowedRole()');
 
-    // center_groups
-    expect(rules).toMatch(/match \/center_groups\/\{groupId\}\s*\{\s*allow read:\s*if isStaffMember\(resource\.data\.tenantId\);/);
+    // center_groups (non-teacher staff or owning teacher)
+    expect(rules).toMatch(/match \/center_groups\/\{groupId\}\s*\{\s*allow read:\s*if isNonTeacherStaff\(resource\.data\.tenantId\)/);
     expect(rules).toContain('request.resource.data.tenantId == resource.data.tenantId');
 
     // center_classrooms

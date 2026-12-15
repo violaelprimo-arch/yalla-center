@@ -3,6 +3,12 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
 import {
+  initializeAppCheck,
+  getToken as getAppCheckToken,
+  ReCaptchaV3Provider,
+  type AppCheck,
+} from 'firebase/app-check';
+import {
   browserLocalPersistence,
   getAuth,
   GoogleAuthProvider,
@@ -131,11 +137,42 @@ export function hasFirebaseWebConfig(): boolean {
 let cachedApp: FirebaseApp | null = null;
 let cachedAuth: Auth | null = null;
 let cachedDb: Firestore | null = null;
+let cachedAppCheck: AppCheck | null = null;
+
+export function getFirebaseAppCheck(app: FirebaseApp): AppCheck | null {
+  if (typeof window === 'undefined' || process.env.NODE_ENV === 'test') return null;
+  if (cachedAppCheck) return cachedAppCheck;
+  const siteKey = (process.env.NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY || '').trim();
+  if (!siteKey) return null;
+  try {
+    cachedAppCheck = initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(siteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+    return cachedAppCheck;
+  } catch {
+    return null;
+  }
+}
+
+export async function getFreshAppCheckToken(): Promise<string | null> {
+  const services = getFirebaseClientServices();
+  if (!services) return null;
+  const appCheck = getFirebaseAppCheck(services.app);
+  if (!appCheck) return null;
+  try {
+    const res = await getAppCheckToken(appCheck, false);
+    return res.token || null;
+  } catch {
+    return null;
+  }
+}
 
 export function getFirebaseClientServices(): {
   app: FirebaseApp;
   auth: Auth;
   db?: Firestore;
+  appCheck?: AppCheck;
 } | null {
   if (typeof window === 'undefined') return null;
   const config = getFirebaseWebConfig();
@@ -144,9 +181,10 @@ export function getFirebaseClientServices(): {
   try {
     const app = cachedApp ?? (getApps().length > 0 ? getApp() : initializeApp(config));
     const auth = cachedAuth ?? getAuth(app);
+    const appCheck = getFirebaseAppCheck(app) ?? undefined;
     cachedApp = app;
     cachedAuth = auth;
-    return { app, auth, db: cachedDb ?? undefined };
+    return { app, auth, db: cachedDb ?? undefined, appCheck };
   } catch {
     return null;
   }
@@ -154,7 +192,8 @@ export function getFirebaseClientServices(): {
 
 const persistenceReadyMap = new WeakMap<Auth, Promise<void>>();
 let lastSyncedCookieToken = '';
-let inFlightCookieSync: Promise<{ ok: boolean }> | null = null;
+let lastSyncedSessionMeta: { role?: string; tenantSlug?: string } | null = null;
+let inFlightCookieSync: Promise<{ ok: boolean; role?: string; tenantSlug?: string }> | null = null;
 let inFlightCookieSyncToken = '';
 
 export function ensureFirebasePersistence(auth: Auth): Promise<void> {
@@ -201,12 +240,14 @@ function isTokenExpiringSoon(idToken: string | null, bufferSeconds = 180): boole
   return exp <= Math.floor(Date.now() / 1000) + bufferSeconds;
 }
 
-export async function syncServerAuthSession(idToken: string): Promise<{ ok: boolean }> {
+export async function syncServerAuthSession(
+  idToken: string
+): Promise<{ ok: boolean; role?: string; tenantSlug?: string }> {
   if (typeof window === 'undefined' || !idToken || process.env.NODE_ENV === 'test') {
     return { ok: true };
   }
   if (lastSyncedCookieToken === idToken) {
-    return { ok: true };
+    return { ok: true, ...lastSyncedSessionMeta };
   }
   if (inFlightCookieSync && inFlightCookieSyncToken === idToken) {
     return inFlightCookieSync;
@@ -218,11 +259,20 @@ export async function syncServerAuthSession(idToken: string): Promise<{ ok: bool
     credentials: 'same-origin',
     body: JSON.stringify({ idToken }),
   })
-    .then((res) => {
+    .then(async (res) => {
       if (res.ok) {
         lastSyncedCookieToken = idToken;
+        const body = (await res.json().catch(() => null)) as {
+          role?: string;
+          tenantSlug?: string;
+        } | null;
+        lastSyncedSessionMeta = {
+          role: body?.role,
+          tenantSlug: body?.tenantSlug,
+        };
+        return { ok: true, ...lastSyncedSessionMeta };
       }
-      return { ok: res.ok };
+      return { ok: false };
     })
     .catch(() => ({ ok: false }))
     .finally(() => {
@@ -232,6 +282,27 @@ export async function syncServerAuthSession(idToken: string): Promise<{ ok: bool
       }
     });
   return inFlightCookieSync;
+}
+
+export function applyAuthenticatedClientSession(
+  idToken: string,
+  user?: FirebaseUser | null
+): void {
+  if (!idToken) return;
+  if (typeof window !== 'undefined') {
+    try {
+      sessionStorage.setItem('yc_id_token', idToken);
+    } catch {}
+  }
+  setSharedAuthSnapshot({
+    configured: hasFirebaseWebConfig(),
+    loading: false,
+    user: user !== undefined ? user : authSnapshot.user,
+    idToken,
+    error: null,
+  });
+  broadcastAuthEvent({ type: 'TOKEN_UPDATED', idToken });
+  void syncServerAuthSession(idToken);
 }
 
 export async function signInFirebaseStaff(email: string, password: string): Promise<{
@@ -284,10 +355,20 @@ export async function signInFirebaseGoogle(): Promise<void> {
   broadcastAuthEvent({ type: 'TOKEN_UPDATED', idToken });
 }
 
-export async function signOutFirebaseStaff(): Promise<void> {
+export interface PerformFullSignOutOptions {
+  navigate?: (url: string) => void;
+  redirectTo?: string | false;
+}
+
+export async function performFullSignOut(
+  options: PerformFullSignOutOptions = {}
+): Promise<void> {
   lastSyncedCookieToken = '';
+  lastSyncedSessionMeta = null;
   clearRefreshTimer();
-  broadcastAuthEvent({ type: 'SIGNED_OUT' });
+
+  // Synchronously clear session token & client cookies BEFORE Firebase signOut
+  // so onIdTokenChanged(null) cannot resurrect a stale fallback token.
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.removeItem('yc_id_token');
@@ -295,13 +376,35 @@ export async function signOutFirebaseStaff(): Promise<void> {
       document.cookie = 'yc_role=; path=/; max-age=0; SameSite=Lax';
       document.cookie = 'yc_tenant=; path=/; max-age=0; SameSite=Lax';
       document.cookie = 'yc_user_id=; path=/; max-age=0; SameSite=Lax';
+    } catch {}
+  }
+
+  setSharedAuthSnapshot({ loading: false, user: null, idToken: null, error: null });
+  broadcastAuthEvent({ type: 'SIGNED_OUT' });
+
+  if (typeof window !== 'undefined') {
+    try {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     } catch {}
   }
+
   const services = getFirebaseClientServices();
-  setSharedAuthSnapshot({ loading: false, user: null, idToken: null, error: null });
-  if (!services) return;
-  await signOut(services.auth);
+  if (services) {
+    await signOut(services.auth).catch(() => {});
+  }
+
+  if (options.redirectTo !== false) {
+    const target = typeof options.redirectTo === 'string' ? options.redirectTo : '/login';
+    if (options.navigate) {
+      options.navigate(target);
+    } else if (typeof window !== 'undefined' && process.env.NODE_ENV !== 'test') {
+      window.location.assign(target);
+    }
+  }
+}
+
+export async function signOutFirebaseStaff(): Promise<void> {
+  await performFullSignOut({ redirectTo: false });
 }
 
 export async function sendFirebasePasswordReset(email: string): Promise<void> {
@@ -353,22 +456,34 @@ export async function authorizedFetch(
   input: RequestInfo | URL,
   init: RequestInit = {}
 ): Promise<Response> {
-  const buildHeaders = (token: string | null) => {
+  const buildHeaders = (token: string | null, appCheckToken: string | null) => {
     const headers = new Headers(init.headers);
     if (token && !headers.has('Authorization')) {
       headers.set('Authorization', `Bearer ${token}`);
     }
+    if (appCheckToken && !headers.has('X-Firebase-AppCheck')) {
+      headers.set('X-Firebase-AppCheck', appCheckToken);
+    }
     return headers;
   };
 
-  let token = await getFreshFirebaseIdToken(false);
-  let res = await fetch(input, { ...init, headers: buildHeaders(token), credentials: 'same-origin' });
+  const [token, appCheckToken] = await Promise.all([
+    getFreshFirebaseIdToken(false),
+    getFreshAppCheckToken(),
+  ]);
+  let res = await fetch(input, {
+    ...init,
+    headers: buildHeaders(token, appCheckToken),
+    credentials: 'same-origin',
+  });
   if (res.status === 401) {
     const refreshed = await getFreshFirebaseIdToken(true);
     if (refreshed && refreshed !== token) {
-      const retryHeaders = new Headers(init.headers);
-      retryHeaders.set('Authorization', `Bearer ${refreshed}`);
-      res = await fetch(input, { ...init, headers: retryHeaders, credentials: 'same-origin' });
+      res = await fetch(input, {
+        ...init,
+        headers: buildHeaders(refreshed, appCheckToken),
+        credentials: 'same-origin',
+      });
     }
   }
   return res;
@@ -488,10 +603,13 @@ function initAuthCoordinator() {
         if (!data) return;
         if (data.type === 'SIGNED_OUT') {
           lastSyncedCookieToken = '';
+          lastSyncedSessionMeta = null;
+          clearRefreshTimer();
           try {
             sessionStorage.removeItem('yc_id_token');
           } catch {}
           setSharedAuthSnapshot({ loading: false, user: null, idToken: null, error: null });
+          void signOut(services.auth).catch(() => {});
         } else if (data.type === 'TOKEN_UPDATED' && data.idToken) {
           try {
             sessionStorage.setItem('yc_id_token', data.idToken);

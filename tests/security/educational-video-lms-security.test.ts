@@ -27,7 +27,8 @@ describe('Educational Video LMS Cloud Firestore Security Rules Invariants', () =
     expect(rules).toMatch(/match \/center_videos\/\{videoId\}\s*\{/);
 
     // Read: staff member of tenant OR authenticated user if published
-    expect(rules).toMatch(/allow read:\s*if isStaffMember\(resource\.data\.tenantId\) \|\| \(\s*isSignedIn\(\) && \(\s*resource\.data\.isPublished == true \|\|\s*\('status' in resource\.data && resource\.data\.status == 'published'\)\s*\)\s*\);/);
+    expect(rules).toMatch(/allow read:\s*if isStaffMember\(resource\.data\.tenantId\)/);
+    expect(rules).toContain('staffDoc().tenantId == resource.data.tenantId');
 
     // Create: Platform Owner, Center Admin, or Teacher matching teacherId
     const videoBlock = rules.match(/match \/center_videos\/\{videoId\}[\s\S]*?\n\s*\}/)![0];

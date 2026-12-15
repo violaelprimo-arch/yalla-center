@@ -8,6 +8,7 @@ import {
 
 const GOOGLE_SECURE_TOKEN_JWKS_URL =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const FIREBASE_APPCHECK_JWKS_URL = 'https://firebaseappcheck.googleapis.com/v1/jwks';
 const GOOGLE_OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
 export interface VerifiedFirebaseToken {
@@ -26,6 +27,7 @@ export interface StaffMembershipRecord {
   role: UserRole;
   branchIds?: string[];
   teacherId?: string;
+  studentId?: string;
   isActive: boolean;
 }
 
@@ -402,6 +404,13 @@ export async function createServerFirestoreStore(params: {
   const projectId = getFirebaseProjectId();
   const fetchImpl = params.fetchImpl ?? fetch;
   const adminToken = await getServiceAccountAccessToken(fetchImpl).catch(() => null);
+  if (params.requireServiceAccount && !adminToken) {
+    throw new FirebaseAuthError(
+      503,
+      'إعدادات حساب الخدمة (FIREBASE_ADMIN) غير متوفرة على الخادم',
+      'SERVICE_ACCOUNT_UNAVAILABLE'
+    );
+  }
   const accessToken = adminToken || params.callerIdToken;
 
   if (!projectId || !accessToken) {
@@ -416,6 +425,103 @@ export async function createServerFirestoreStore(params: {
     accessToken,
     fetchImpl,
   });
+}
+
+export interface VerifiedAppCheckToken {
+  appId: string;
+  projectNumber?: string;
+}
+
+let appCheckJwksCache: JwksCacheEntry | null = null;
+
+async function fetchAppCheckJwks(
+  fetchImpl: typeof fetch,
+  forceRefresh = false
+): Promise<JsonWebKeyWithKid[]> {
+  const nowMs = Date.now();
+  if (!forceRefresh && appCheckJwksCache && appCheckJwksCache.expiresAtMs > nowMs) {
+    return appCheckJwksCache.keys;
+  }
+
+  const res = await fetchImpl(FIREBASE_APPCHECK_JWKS_URL, { cache: 'no-store' });
+  if (!res.ok) {
+    throw new FirebaseAuthError(503, 'تعذّر جلب مفاتيح التحقق من Firebase App Check');
+  }
+  const data = (await res.json()) as { keys?: JsonWebKeyWithKid[] };
+  const keys = Array.isArray(data.keys) ? data.keys : [];
+  if (keys.length === 0) {
+    throw new FirebaseAuthError(503, 'مفاتيح Firebase App Check غير متاحة حالياً');
+  }
+  appCheckJwksCache = { keys, expiresAtMs: nowMs + 3600_000 };
+  return keys;
+}
+
+export async function verifyFirebaseAppCheckToken(
+  appCheckToken: string | null | undefined,
+  options: { projectNumber?: string; nowSec?: number; fetchImpl?: typeof fetch } = {}
+): Promise<VerifiedAppCheckToken> {
+  if (!appCheckToken || typeof appCheckToken !== 'string') {
+    throw new FirebaseAuthError(401, 'رمز التحقق Firebase App Check مفقود');
+  }
+  const parts = appCheckToken.split('.');
+  if (parts.length !== 3) {
+    throw new FirebaseAuthError(401, 'صيغة رمز App Check غير صالحة');
+  }
+  const [headerB64, payloadB64, signatureB64] = parts;
+  let header: { alg?: string; kid?: string };
+  let payload: Record<string, unknown>;
+  try {
+    header = decodeBase64UrlJson<{ alg?: string; kid?: string }>(headerB64);
+    payload = decodeBase64UrlJson<Record<string, unknown>>(payloadB64);
+  } catch {
+    throw new FirebaseAuthError(401, 'تعذّر فك ترميز رمز App Check');
+  }
+
+  if (header.alg !== 'RS256' || !header.kid) {
+    throw new FirebaseAuthError(401, 'خوارزمية توقيع App Check غير معتمدة');
+  }
+
+  const nowSec = options.nowSec ?? Math.floor(Date.now() / 1000);
+  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) {
+    throw new FirebaseAuthError(401, 'انتهت صلاحية رمز App Check');
+  }
+  if (typeof payload.sub !== 'string' || !payload.sub) {
+    throw new FirebaseAuthError(401, 'معرّف تطبيق App Check مفقود');
+  }
+  const expectedProjectNumber = options.projectNumber || process.env.FIREBASE_PROJECT_NUMBER?.trim() || '876735697299';
+  const expectedIss = `https://firebaseappcheck.googleapis.com/${expectedProjectNumber}`;
+  if (payload.iss !== expectedIss) {
+    throw new FirebaseAuthError(401, 'مصدر رمز App Check غير موثوق');
+  }
+
+  const fetchImpl = options.fetchImpl ?? fetch;
+  let keys = await fetchAppCheckJwks(fetchImpl, false);
+  let jwk = keys.find((item) => item.kid === header.kid);
+  if (!jwk) {
+    keys = await fetchAppCheckJwks(fetchImpl, true);
+    jwk = keys.find((item) => item.kid === header.kid);
+  }
+  if (!jwk) {
+    throw new FirebaseAuthError(401, 'مفتاح التحقق لرمز App Check غير معروف');
+  }
+
+  const cryptoKey = await crypto.subtle.importKey(
+    'jwk',
+    jwk,
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['verify']
+  );
+  const signingInput = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+  const sigBytes = base64UrlToUint8Array(signatureB64);
+  const sigCopy = new Uint8Array(sigBytes.length);
+  sigCopy.set(sigBytes);
+  const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', cryptoKey, sigCopy.buffer, signingInput);
+  if (!valid) {
+    throw new FirebaseAuthError(401, 'توقيع رمز App Check غير صحيح');
+  }
+
+  return { appId: payload.sub, projectNumber: expectedProjectNumber };
 }
 
 export { FirestoreHttpError };
