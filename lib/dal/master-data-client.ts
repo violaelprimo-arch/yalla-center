@@ -49,7 +49,6 @@ async function readDemoData(tenantId: string, raw: string | null): Promise<Maste
 
 export async function saveDemoMasterData(tenantId: string, input: MasterDataAction) {
   const key = masterDataStorageKey(tenantId);
-  const revisionKey = key + ':cloud-revision';
   const storage = window.localStorage;
   const raw = storage.getItem(key);
   const schedule = input.action.startsWith('delete') ? readDemoSchedule(tenantId) : undefined;
@@ -115,6 +114,7 @@ export function useMasterDataCatalog(tenant: Tenant, demoAdmin: boolean) {
   const accountId = auth.user?.uid ?? token ?? (demo ? 'demo' : null);
   const tenantId = tenant.id;
   const key = masterDataStorageKey(tenantId);
+  const revisionKey = key + ':cloud-revision';
   const [state, setState] = useState<{
     tenantId: string;
     accountId: string | null;
