@@ -17,6 +17,27 @@ describe('Firebase Auth, Clean Data & Empty States Integration', () => {
     vi.restoreAllMocks();
   });
 
+  it.each([
+    ['INVALID_PASSWORD', 400, 401],
+    ['API_KEY_INVALID', 400, 503],
+    ['OPERATION_NOT_ALLOWED', 400, 503],
+    ['USER_DISABLED', 400, 403],
+    ['RESOURCE_EXHAUSTED', 429, 429],
+  ] as const)('classifies provider response %s', async (message, status, expected) => {
+    vi.spyOn(dalFactory, 'getDataProvider').mockReturnValue(new MockDataProvider({ empty: true }));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: { message } }, { status })));
+    try {
+      const response = await loginHandler(new NextRequest('http://localhost:3000/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: message + '@example.invalid', password: 'fixture-only' }),
+      }));
+      expect(response.status).toBe(expected);
+      expect((await response.json()).error).not.toContain(message);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   describe('TASK 2 — Clean Data & Empty Database Behavior', () => {
     it('initializes zero business records when operational fixtures are disabled', () => {
       const cleanDal = new MockDataProvider({ empty: true });
@@ -86,7 +107,7 @@ describe('Firebase Auth, Clean Data & Empty States Integration', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          identifier: 'wrong_user',
+          identifier: 'wrong_user@example.invalid',
           password: 'wrong_password',
         }),
       });
