@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import QRCode from 'qrcode';
 import {
   GraduationCap,
   Users,
@@ -1801,6 +1802,19 @@ function StudentIdCardModal({
 }) {
   const code = student.studentCode || 'STD-1001';
   const { bars, totalWidth } = useMemo(() => generateBarcodePattern(code), [code]);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(code, { width: 120, margin: 1, color: { dark: '#0B132B', light: '#FFFFFF' } })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [code]);
 
   const handlePrint = () => {
     window.print();
@@ -1860,14 +1874,27 @@ function StudentIdCardModal({
               </div>
             </div>
 
-            {/* High-Contrast SVG Code 128 Barcode */}
-            <div className="bg-white p-3 rounded-xl flex flex-col items-center justify-center space-y-1">
-              <svg width="100%" height="45" viewBox={`0 0 ${totalWidth} 45`} className="overflow-visible">
-                {bars.map((b, i) => (
-                  <rect key={i} x={b.x} y="0" width={b.width} height="45" fill="black" />
-                ))}
-              </svg>
-              <span className="font-mono font-black text-black tracking-widest text-xs">{code}</span>
+            {/* High-Contrast SVG Code 128 Barcode + Scannable QR Code */}
+            <div className="bg-white p-3 rounded-xl flex items-center justify-between gap-3">
+              <div className="flex-1 flex flex-col items-center justify-center space-y-1">
+                <svg width="100%" height="45" viewBox={`0 0 ${totalWidth} 45`} className="overflow-visible">
+                  {bars.map((b, i) => (
+                    <rect key={i} x={b.x} y="0" width={b.width} height="45" fill="black" />
+                  ))}
+                </svg>
+                <span className="font-mono font-black text-black tracking-widest text-xs">{code}</span>
+              </div>
+              {qrDataUrl && (
+                <div className="shrink-0 p-1 rounded-lg border border-slate-200 bg-white">
+                  <img
+                    src={qrDataUrl}
+                    alt={`QR ${code}`}
+                    width={76}
+                    height={76}
+                    className="w-[76px] h-[76px] block"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Footer */}

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getReceptionDataProvider, isCloudProductionMode } from '@/lib/dal/factory';
 import { receptionSessionState } from '@/lib/attendance/reception';
 import { recordReceptionScan } from '@/lib/attendance/checkin';
+import { sendMetaWhatsAppTemplate } from '@/lib/notifications/meta-whatsapp';
 import {
   authorizeStaffMember,
   CenterOperationsError,
@@ -124,6 +125,34 @@ export async function POST(
           verificationMethod: verificationMethod || 'barcode',
           cashierUserId: verifiedCashierUid || cashierUserId,
         });
+
+    // Send Meta WhatsApp Cloud API attendance notification for newly recorded attendance
+    const scanTyped = result as {
+      isNewRecord?: boolean;
+      student?: { id: string; fullName: string; guardianPhone?: string; phone?: string };
+      session?: { id: string; sessionDate?: string; startTime?: string };
+    };
+    if (scanTyped.isNewRecord && scanTyped.student) {
+      const guardianPhone = scanTyped.student.guardianPhone || scanTyped.student.phone;
+      if (guardianPhone) {
+        await sendMetaWhatsAppTemplate(
+          {
+            tenantId: tenant.id,
+            recipientPhone: guardianPhone,
+            recipientUserId: scanTyped.student.id,
+            templateName: 'attendance_present_ar',
+            bodyParameters: [
+              scanTyped.student.fullName,
+              scanTyped.session?.sessionDate || new Date().toISOString().slice(0, 10),
+              scanTyped.session?.startTime || '',
+              tenant.nameAr,
+            ],
+            metadata: { sessionId, studentId: scanTyped.student.id },
+          },
+          { store: idempotencyStore }
+        ).catch(() => {});
+      }
+    }
 
     if (idempotencyDocPath && idempotencyStore) {
       await idempotencyStore
