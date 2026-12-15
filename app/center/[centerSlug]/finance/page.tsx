@@ -31,6 +31,10 @@ import {
   ArrowDownLeft,
 } from 'lucide-react';
 import { useTenant } from '@/components/layout/tenant-provider';
+import {
+  buildShiftClosingReconciliation,
+  downloadShiftClosingPdf,
+} from '@/lib/finance/shift-closing-pdf';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -1991,7 +1995,23 @@ function CloseCashierShiftModal({
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                const summary = buildShiftClosingReconciliation(shift, {
+                  centerName: 'السنتر التعليمي',
+                  actualCashOverride: effectiveActualCash,
+                  notesOverride: closingNotes.trim() || undefined,
+                });
+                downloadShiftClosingPdf(summary);
+              }}
+              className="text-xs font-bold gap-1.5"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>تقرير PDF</span>
+            </Button>
             <Button type="button" variant="ghost" onClick={onClose} className="text-xs">
               إلغاء
             </Button>
