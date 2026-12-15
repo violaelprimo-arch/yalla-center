@@ -67,12 +67,16 @@ export async function POST(request: NextRequest) {
     const cookieMaxAge = 86400 * 30;
     const secureAttr = isProd ? '; Secure' : '';
 
+    const resolvedRole = isOwner ? 'PLATFORM_OWNER' : membership?.role ?? 'TEACHER';
+    const requires2fa = ['PLATFORM_OWNER', 'CENTER_ADMIN', 'ACCOUNTANT'].includes(resolvedRole);
+
     const response = NextResponse.json({
       authenticated: true,
       uid: verified.uid,
-      role: isOwner ? 'PLATFORM_OWNER' : membership?.role ?? 'TEACHER',
+      role: resolvedRole,
       tenantId: membership?.tenantId ?? null,
       tenantSlug,
+      requires2fa,
       expiresAt: typeof verified.rawClaims?.exp === 'number' ? verified.rawClaims.exp : Math.floor(Date.now() / 1000) + 3600,
     });
 
@@ -80,6 +84,14 @@ export async function POST(request: NextRequest) {
       'Set-Cookie',
       `yc_token=${idToken}; Path=/; Max-Age=${cookieMaxAge}; HttpOnly; SameSite=Lax${secureAttr}`
     );
+    if (requires2fa) {
+      response.headers.append(
+        'Set-Cookie',
+        `yc_2fa_required=1; Path=/; Max-Age=${cookieMaxAge}; HttpOnly; SameSite=Lax${secureAttr}`
+      );
+    } else {
+      response.headers.append('Set-Cookie', 'yc_2fa_required=; Path=/; Max-Age=0; SameSite=Lax');
+    }
     response.headers.append('Set-Cookie', 'yc_role=; Path=/; Max-Age=0; SameSite=Lax');
     response.headers.append('Set-Cookie', 'yc_tenant=; Path=/; Max-Age=0; SameSite=Lax');
     response.headers.append('Set-Cookie', 'yc_user_id=; Path=/; Max-Age=0; SameSite=Lax');
