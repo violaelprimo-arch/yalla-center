@@ -85,7 +85,7 @@ export default function OwnerOverviewDashboard() {
   if (cloudState === 'error') return <div role="alert" dir="rtl" className="space-y-4 p-6">
     <p>تعذّر تحميل السناتر. تحقق من الاتصال وصلاحية الجلسة.</p>
     <Button onClick={reloadData}>إعادة المحاولة</Button>
-    <Link className="mx-4 underline" href="/owner/centers">إدارة السناتر</Link>
+    <Link prefetch={false} className="mx-4 underline" href="/owner/centers">إدارة السناتر</Link>
   </div>;
 
   return (
@@ -120,7 +120,7 @@ export default function OwnerOverviewDashboard() {
             <span>تحديث المؤشرات</span>
           </Button>
 
-          <Link href="/owner/centers">
+          <Link prefetch={false} href="/owner/centers">
             <Button
               type="button"
               variant="cyan"
@@ -186,7 +186,7 @@ export default function OwnerOverviewDashboard() {
               <p className="text-xs text-muted-foreground mt-0.5">لا توجد سناتر أو مراكز مسجلة بعد. يمكنك إضافة وتكوين أول سنتر على المنصة الآن.</p>
             </div>
           </div>
-          <Link href="/owner/centers">
+          <Link prefetch={false} href="/owner/centers">
             <Button variant="cyan" size="sm" className="font-bold text-xs gap-1.5 shrink-0 shadow-soft-sm">
               <Plus className="w-4 h-4" />
               <span>إضافة أول سنتر</span>
@@ -209,7 +209,7 @@ export default function OwnerOverviewDashboard() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {/* Tab 1: Centers */}
-          <Link
+          <Link prefetch={false}
             href="/owner/centers"
             className="card-elevated p-5 rounded-2xl border border-border hover:border-purple-500/50 bg-card transition-all group hover:shadow-soft-md"
           >
@@ -234,7 +234,7 @@ export default function OwnerOverviewDashboard() {
           </Link>
 
           {/* Tab 2: Website */}
-          <Link
+          <Link prefetch={false}
             href="/owner/website"
             className="card-elevated p-5 rounded-2xl border border-border hover:border-brand-cyan-500/50 bg-card transition-all group hover:shadow-soft-md"
           >
@@ -259,7 +259,7 @@ export default function OwnerOverviewDashboard() {
           </Link>
 
           {/* Tab 3: Requests */}
-          <Link
+          <Link prefetch={false}
             href="/owner/requests"
             className="card-elevated p-5 rounded-2xl border border-border hover:border-blue-500/50 bg-card transition-all group hover:shadow-soft-md"
           >
@@ -286,7 +286,7 @@ export default function OwnerOverviewDashboard() {
           </Link>
 
           {/* Tab 4: Plans */}
-          <Link
+          <Link prefetch={false}
             href="/owner/plans"
             className="card-elevated p-5 rounded-2xl border border-border hover:border-amber-500/50 bg-card transition-all group hover:shadow-soft-md"
           >
@@ -311,7 +311,7 @@ export default function OwnerOverviewDashboard() {
           </Link>
 
           {/* Tab 5: Settings & AI */}
-          <Link
+          <Link prefetch={false}
             href="/owner/settings"
             className="card-elevated p-5 rounded-2xl border border-border hover:border-emerald-500/50 bg-card transition-all group hover:shadow-soft-md"
           >
@@ -336,7 +336,7 @@ export default function OwnerOverviewDashboard() {
           </Link>
 
           {/* Tab 6: Finance & Appointments */}
-          <Link
+          <Link prefetch={false}
             href="/owner/finance"
             className="card-elevated p-5 rounded-2xl border border-border hover:border-rose-500/50 bg-card transition-all group hover:shadow-soft-md"
           >
@@ -407,7 +407,7 @@ export default function OwnerOverviewDashboard() {
               متابعة مباشرة لبيئات العمل المنشأة على منصة يلا سنتر
             </p>
           </div>
-          <Link href="/owner/centers">
+          <Link prefetch={false} href="/owner/centers">
             <Button variant="ghost" size="sm" className="text-xs font-bold gap-1 text-purple-600 dark:text-purple-400">
               <span>عرض كل السناتر ({centers.length})</span>
               <RTLIcon icon={ArrowUpRight} className="w-4 h-4" />
@@ -474,7 +474,7 @@ export default function OwnerOverviewDashboard() {
                       </Badge>
                     </td>
                     <td className="py-3 px-4 text-center">
-                      <Link
+                      <Link prefetch={false}
                         href={`/center/${center.slug}`}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition-colors"
                       >
