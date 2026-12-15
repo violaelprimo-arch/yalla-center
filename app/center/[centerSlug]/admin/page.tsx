@@ -28,6 +28,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { StaggeredCardGrid } from '@/components/motion/staggered-card-grid';
 import { AnimatedMetric } from '@/components/motion/animated-metric';
 import { InteractiveBarChart } from '@/components/ui/interactive-chart';
+import { CenterBackupCard } from '@/components/admin/center-backup-card';
 import { SaasPlatformService } from '@/lib/saas/service';
 import type { CenterExtended } from '@/lib/saas/types';
 import { getDataProvider } from '@/lib/dal/factory';
@@ -163,6 +164,9 @@ export default function CenterAdminPortalPage() {
           }))}
         />
       )}
+
+      {/* Full Center Export & Periodic Backup */}
+      <CenterBackupCard centerSlug={tenant.slug} idToken={masterData.auth.idToken} />
 
       {/* Main Administrative Modules Grid */}
       <div className="space-y-3">
