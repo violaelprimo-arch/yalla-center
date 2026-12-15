@@ -57,7 +57,13 @@ async function authRequest(path: string, body: object) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body), signal: controller.signal,
     });
-    if (res.status >= 500) throw new Error('خدمة الحسابات غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.');
+    if (res.status >= 500) {
+      const failure = await res.json().catch(() => null);
+      if (res.status === 503 && failure?.error === 'تعذّر التحقق من اسم المستخدم. جرّب البريد الإلكتروني المسجل أو أعد المحاولة لاحقًا.') {
+        throw new Error(failure.error);
+      }
+      throw new Error('خدمة الحسابات غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.');
+    }
     if (res.status === 429) throw new Error('محاولات كثيرة. انتظر قليلًا ثم أعد المحاولة.');
     const data = await res.json();
     if (!data || typeof data !== 'object') throw new Error('استجابة غير مكتملة من الخادم. أعد المحاولة.');
