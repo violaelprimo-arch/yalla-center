@@ -10,9 +10,41 @@ const cairo = Cairo({
   display: 'swap',
 });
 
+const SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://yalla-center.fathyelprimo.workers.dev';
+const SITE_TITLE = 'يلا سنتر — Yalla Center | منصة إدارة المراكز التعليمية';
+const SITE_DESCRIPTION =
+  'المنصة المتكاملة لإدارة المراكز التعليمية في مصر والعالم العربي، الحضور السريع، حسابات المدرسين بنظامي السنتر والبرايفت، وبنك الأسئلة التوليدي.';
+
 export const metadata: Metadata = {
-  title: 'يلا سنتر — Yalla Center | منصة إدارة المراكز التعليمية',
-  description: 'المنصة المتكاملة لإدارة المراكز التعليمية في مصر والعالم العربي، الحضور السريع، حسابات المدرسين بنظامي السنتر والبرايفت، وبنك الأسئلة التوليدي.',
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  alternates: {
+    canonical: '/',
+  },
+  openGraph: {
+    type: 'website',
+    locale: 'ar_EG',
+    url: '/',
+    siteName: 'يلا سنتر — Yalla Center',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [
+      {
+        url: '/brand/og-cover.png',
+        width: 1200,
+        height: 630,
+        alt: 'يلا سنتر — Yalla Center',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: ['/brand/og-cover.png'],
+  },
   icons: {
     icon: '/brand/yalla-center-icon.png',
     apple: '/brand/yalla-center-icon.png',
@@ -26,7 +58,6 @@ export const viewport: Viewport = {
   ],
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: 'cover',
 };
 

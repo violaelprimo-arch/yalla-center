@@ -26,10 +26,10 @@
     --secondary-foreground: 0 0% 100%;
 
     --muted: 210 40% 96%;           /* #F1F5F9 */
-    --muted-foreground: 215 16% 47%; /* #64748B */
+    --muted-foreground: 215 20% 40%; /* #526075 WCAG AA >= 6:1 */
 
     --accent: 202 100% 95%;         /* #E0F2FE */
-    --accent-foreground: 202 100% 40%;
+    --accent-foreground: 202 100% 32%; /* WCAG AA >= 5.5:1 */
 
     --destructive: 0 84% 60%;       /* #EF4444 */
     --destructive-foreground: 0 0% 100%;
@@ -128,6 +128,16 @@
     font-feature-settings: 'rlig' 1, 'calt' 1;
     direction: rtl;
     text-align: right;
+  }
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  summary:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #00A3FF;
+    outline-offset: 2px;
   }
 }
 

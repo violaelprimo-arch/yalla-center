@@ -1037,7 +1037,7 @@ export default function DynamicHomePage() {
                       placeholder="مثال: سنتر الأوائل التعليمي"
                       value={subForm.centerName}
                       onChange={(e) => setSubForm({ ...subForm, centerName: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1048,7 +1048,7 @@ export default function DynamicHomePage() {
                       placeholder="مثال: أ. عبد الرحمن محمد"
                       value={subForm.contactPerson}
                       onChange={(e) => setSubForm({ ...subForm, contactPerson: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                     />
                   </div>
                 </div>
@@ -1063,7 +1063,7 @@ export default function DynamicHomePage() {
                       placeholder="010XXXXXXXX"
                       value={subForm.phone}
                       onChange={(e) => setSubForm({ ...subForm, phone: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500 text-right"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 text-right"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1075,7 +1075,7 @@ export default function DynamicHomePage() {
                       placeholder="center@example.com"
                       value={subForm.email}
                       onChange={(e) => setSubForm({ ...subForm, email: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500 text-right"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 text-right"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1085,7 +1085,7 @@ export default function DynamicHomePage() {
                       placeholder="القاهرة / الجيزة / الإسكندرية..."
                       value={subForm.governorate}
                       onChange={(e) => setSubForm({ ...subForm, governorate: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                     />
                   </div>
                 </div>
@@ -1096,7 +1096,7 @@ export default function DynamicHomePage() {
                     <select
                       value={subForm.requestedPlanId}
                       onChange={(e) => setSubForm({ ...subForm, requestedPlanId: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs font-bold text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                     >
                       {plans.map((p) => (
                         <option key={p.id} value={p.id}>
@@ -1112,7 +1112,7 @@ export default function DynamicHomePage() {
                       min="1"
                       value={subForm.branchCount}
                       onChange={(e) => setSubForm({ ...subForm, branchCount: Number(e.target.value) })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1122,7 +1122,7 @@ export default function DynamicHomePage() {
                       min="10"
                       value={subForm.approxStudentsCount}
                       onChange={(e) => setSubForm({ ...subForm, approxStudentsCount: Number(e.target.value) })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                     />
                   </div>
                 </div>
@@ -1134,7 +1134,7 @@ export default function DynamicHomePage() {
                     placeholder="اكتب أي متطلبات خاصة أو أسئلة تود مناقشتها مع فريق المبيعات..."
                     value={subForm.notes}
                     onChange={(e) => setSubForm({ ...subForm, notes: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                   />
                 </div>
 
@@ -1192,7 +1192,7 @@ export default function DynamicHomePage() {
                       placeholder="مثال: أكاديمية المستقبل"
                       value={demoForm.centerName}
                       onChange={(e) => setDemoForm({ ...demoForm, centerName: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1203,7 +1203,7 @@ export default function DynamicHomePage() {
                       placeholder="اسمك الكريم"
                       value={demoForm.contactPerson}
                       onChange={(e) => setDemoForm({ ...demoForm, contactPerson: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                     />
                   </div>
                 </div>
@@ -1218,7 +1218,7 @@ export default function DynamicHomePage() {
                       placeholder="010XXXXXXXX"
                       value={demoForm.phone}
                       onChange={(e) => setDemoForm({ ...demoForm, phone: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500 text-right"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 text-right"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1230,7 +1230,7 @@ export default function DynamicHomePage() {
                       placeholder="name@domain.com"
                       value={demoForm.email}
                       onChange={(e) => setDemoForm({ ...demoForm, email: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500 text-right"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 text-right"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1240,7 +1240,7 @@ export default function DynamicHomePage() {
                       placeholder="مثال: غداً الساعة 4 عصراً"
                       value={demoForm.preferredDate}
                       onChange={(e) => setDemoForm({ ...demoForm, preferredDate: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                     />
                   </div>
                 </div>
@@ -1252,7 +1252,7 @@ export default function DynamicHomePage() {
                     placeholder="مثال: حضور الباركود، حسابات المعلمين، بنك الامتحانات..."
                     value={demoForm.notes}
                     onChange={(e) => setDemoForm({ ...demoForm, notes: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                   />
                 </div>
 
@@ -1302,7 +1302,7 @@ export default function DynamicHomePage() {
                       placeholder="اسمك"
                       value={complaintForm.senderName}
                       onChange={(e) => setComplaintForm({ ...complaintForm, senderName: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1314,7 +1314,7 @@ export default function DynamicHomePage() {
                       placeholder="email@example.com"
                       value={complaintForm.email}
                       onChange={(e) => setComplaintForm({ ...complaintForm, email: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500 text-right"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 text-right"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1326,7 +1326,7 @@ export default function DynamicHomePage() {
                       placeholder="010XXXXXXXX"
                       value={complaintForm.phone}
                       onChange={(e) => setComplaintForm({ ...complaintForm, phone: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500 text-right"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 text-right"
                     />
                   </div>
                 </div>
@@ -1339,7 +1339,7 @@ export default function DynamicHomePage() {
                       placeholder="اختياري"
                       value={complaintForm.centerName}
                       onChange={(e) => setComplaintForm({ ...complaintForm, centerName: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1350,7 +1350,7 @@ export default function DynamicHomePage() {
                       placeholder="مثال: مقترح تطوير شاشة الاستقبال"
                       value={complaintForm.subject}
                       onChange={(e) => setComplaintForm({ ...complaintForm, subject: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                     />
                   </div>
                 </div>
@@ -1363,7 +1363,7 @@ export default function DynamicHomePage() {
                     placeholder="يرجى كتابة التفاصيل وسيقوم فريق جودة المنصة بمراجعتها بدقة..."
                     value={complaintForm.description}
                     onChange={(e) => setComplaintForm({ ...complaintForm, description: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2"
                   />
                 </div>
 

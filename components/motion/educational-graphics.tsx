@@ -31,6 +31,7 @@ export function MathIllustration({
   return (
     <div className={`relative inline-flex items-center justify-center ${SIZE_MAP[size]} ${className}`}>
       <svg
+        aria-hidden="true"
         viewBox="0 0 200 200"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
@@ -98,6 +99,7 @@ export function MathIllustration({
 
         {/* Floating Calculus Sum & Integral */}
         <motion.text
+          aria-hidden="true"
           x="128"
           y="72"
           fontSize="24"
@@ -110,6 +112,7 @@ export function MathIllustration({
           ∫
         </motion.text>
         <motion.text
+          aria-hidden="true"
           x="75"
           y="65"
           fontSize="20"
@@ -143,7 +146,7 @@ export function PhysicsIllustration({
 
   return (
     <div className={`relative inline-flex items-center justify-center ${SIZE_MAP[size]} ${className}`}>
-      <svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-md">
+      <svg aria-hidden="true" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-md">
         <defs>
           <linearGradient id="physWave1" x1="10" y1="100" x2="190" y2="100" gradientUnits="userSpaceOnUse">
             <stop stopColor="#6366F1" />
@@ -227,7 +230,7 @@ export function ChemistryIllustration({
 
   return (
     <div className={`relative inline-flex items-center justify-center ${SIZE_MAP[size]} ${className}`}>
-      <svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-md">
+      <svg aria-hidden="true" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-md">
         <defs>
           <linearGradient id="flaskLiquid" x1="100" y1="110" x2="100" y2="180" gradientUnits="userSpaceOnUse">
             <stop stopColor="#06B6D4" />
@@ -309,7 +312,7 @@ export function LanguagesIllustration({
 
   return (
     <div className={`relative inline-flex items-center justify-center ${SIZE_MAP[size]} ${className}`}>
-      <svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-md">
+      <svg aria-hidden="true" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-md">
         <defs>
           <linearGradient id="bookCoverGrad" x1="30" y1="120" x2="170" y2="120" gradientUnits="userSpaceOnUse">
             <stop stopColor="#1E40AF" />
@@ -351,7 +354,7 @@ export function LanguagesIllustration({
           transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
         >
           <rect x="45" y="32" width="46" height="32" rx="6" fill="url(#cardGrad)" className="shadow-lg" />
-          <text x="68" y="53" fill="#FFFFFF" fontSize="13" fontWeight="bold" textAnchor="middle" fontFamily="sans-serif">
+          <text aria-hidden="true" x="68" y="53" fill="#FFFFFF" fontSize="13" fontWeight="bold" textAnchor="middle" fontFamily="sans-serif">
             A B C
           </text>
         </motion.g>
@@ -361,7 +364,7 @@ export function LanguagesIllustration({
           transition={{ duration: 3.8, repeat: Infinity, ease: 'easeInOut', delay: 0.4 }}
         >
           <rect x="110" y="25" width="48" height="34" rx="6" fill="#6366F1" className="shadow-lg" />
-          <text x="134" y="47" fill="#FFFFFF" fontSize="13" fontWeight="bold" textAnchor="middle" fontFamily="sans-serif">
+          <text aria-hidden="true" x="134" y="47" fill="#FFFFFF" fontSize="13" fontWeight="bold" textAnchor="middle" fontFamily="sans-serif">
             ق ر أ
           </text>
         </motion.g>
@@ -383,7 +386,7 @@ export function AcademicAchievementIllustration({
 
   return (
     <div className={`relative inline-flex items-center justify-center ${SIZE_MAP[size]} ${className}`}>
-      <svg viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-md">
+      <svg aria-hidden="true" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full drop-shadow-md">
         <defs>
           <linearGradient id="capGrad" x1="40" y1="60" x2="160" y2="100" gradientUnits="userSpaceOnUse">
             <stop stopColor="#1E3A8A" />
