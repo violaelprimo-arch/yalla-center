@@ -22,7 +22,9 @@ import {
   Printer,
   ChevronRight,
   TrendingUp,
+  FileSpreadsheet,
 } from 'lucide-react';
+import { StudentImportModal } from '@/components/students/student-import-modal';
 import { useTenant } from '@/components/layout/tenant-provider';
 import { MasterDataStatus } from '@/components/layout/master-data-status';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
@@ -108,6 +110,7 @@ export default function StudentsDirectoryPage() {
   const [selectedStudentForDrawer, setSelectedStudentForDrawer] = useState<User | null>(null);
   const [selectedStudentForEnroll, setSelectedStudentForEnroll] = useState<User | null>(null);
   const [selectedStudentForIdCard, setSelectedStudentForIdCard] = useState<User | null>(null);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   // Refresh handler
   const loadData = useCallback(async () => {
@@ -211,7 +214,17 @@ export default function StudentsDirectoryPage() {
             إدارة بيانات الطلاب، الاشتراكات بالمجموعات، التحصيل المالي، وفحص التعارض الزمني في {tenant.nameAr}.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setIsImportModalOpen(true)}
+            disabled={!masterData.ready || Boolean(masterData.error)}
+            className="font-bold flex items-center gap-2"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+            <span>استيراد Excel / CSV</span>
+          </Button>
           <Button
             onClick={() => setIsRegisterModalOpen(true)}
             disabled={!masterData.ready || Boolean(masterData.error) || !masterStages.some(stage => stage.grades.length > 0)}
@@ -761,6 +774,20 @@ export default function StudentsDirectoryPage() {
           tenantName={tenant.nameAr}
           student={selectedStudentForIdCard}
           onClose={() => setSelectedStudentForIdCard(null)}
+        />
+      )}
+
+      {/* 5. Modal: Excel / CSV Import with Preview & Validation */}
+      {isImportModalOpen && (
+        <StudentImportModal
+          centerSlug={tenant.slug}
+          idToken={auth.idToken}
+          stages={masterStages}
+          existingStudents={students}
+          onClose={() => setIsImportModalOpen(false)}
+          onSuccess={() => {
+            void loadData();
+          }}
         />
       )}
     </div>
