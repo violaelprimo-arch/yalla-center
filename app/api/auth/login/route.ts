@@ -115,14 +115,23 @@ export async function POST(req: NextRequest) {
       if (!trimmedIdentifier.includes('@')) {
         enteredUsername = trimmedIdentifier.toLowerCase();
       }
+      let directoryUnavailable = false;
       const resolved = await resolveUsernameCandidateEmails({
         identifier: trimmedIdentifier,
         tenants: allTenants,
-        lookupSystemUsername: lookupSystemUsernameRecord,
+        lookupSystemUsername: async username => {
+          try {
+            return await lookupSystemUsernameRecord(username);
+          } catch {
+            directoryUnavailable = true;
+            return null;
+          }
+        },
       });
       mappedTenantSlug = resolved.mappedTenantSlug;
 
       if (resolved.candidates.length === 0) {
+        if (directoryUnavailable) return reply({ error: 'تعذّر التحقق من اسم المستخدم. جرّب البريد الإلكتروني المسجل أو أعد المحاولة لاحقًا.' }, 503);
         return reply({ error: 'تعذّر تحديد المركز لهذا الحساب. سجّل الدخول بالبريد الإلكتروني.' }, 400);
       }
 
@@ -175,17 +184,27 @@ export async function POST(req: NextRequest) {
         const errCode = authData.error?.message || '';
         if (
           errCode.includes('TOO_MANY_ATTEMPTS') ||
-          (!errCode.includes('INVALID_LOGIN_CREDENTIALS') && !errCode.includes('EMAIL_NOT_FOUND'))
+          (!errCode.includes('INVALID_LOGIN_CREDENTIALS') && !errCode.includes('EMAIL_NOT_FOUND') && !errCode.includes('INVALID_PASSWORD'))
         ) {
           break;
         }
       }
 
       if (!authRes.ok || !authData.idToken || !authData.localId) {
-        const rawCode = authData.error?.message || 'INVALID_LOGIN_CREDENTIALS';
-        const arabicMessage = getArabicAuthErrorMessage(rawCode, 'اسم المستخدم أو كلمة المرور غير صحيحة');
-        const httpStatus = rawCode.includes('TOO_MANY_ATTEMPTS') ? 429 : 401;
-        return reply({ error: arabicMessage }, httpStatus);
+        const rawCode = (authData.error?.message || '').split(':')[0].trim();
+        if (authRes.status === 429 || rawCode.includes('TOO_MANY_ATTEMPTS')) {
+          return reply({ error: 'محاولات كثيرة. انتظر قليلًا قبل إعادة المحاولة.' }, 429);
+        }
+        if (rawCode === 'USER_DISABLED') {
+          return reply({ error: getArabicAuthErrorMessage(rawCode, 'الحساب معطل') }, 403);
+        }
+        if (!['INVALID_LOGIN_CREDENTIALS', 'INVALID_PASSWORD', 'EMAIL_NOT_FOUND', 'INVALID_EMAIL'].includes(rawCode)) {
+          return reply({ error: 'خدمة تسجيل الدخول غير متاحة حاليًا. حاول لاحقًا أو تواصل مع الدعم.' }, 503);
+        }
+        if (directoryUnavailable) {
+          return reply({ error: 'تعذّر التحقق من اسم المستخدم. جرّب البريد الإلكتروني المسجل أو أعد المحاولة لاحقًا.' }, 503);
+        }
+        return reply({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' }, 401);
       }
 
       clearRateLimit(rateLimitKey);
