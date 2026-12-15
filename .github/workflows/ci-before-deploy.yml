@@ -1,0 +1,86 @@
+name: CI — Lint, Tests & Firestore Rules Gate
+
+on:
+  push:
+    branches: [main, feat/saas-six-portals-restructure]
+  pull_request:
+    branches: [main, feat/saas-six-portals-restructure]
+
+jobs:
+  lint-typecheck-unit-security:
+    name: Lint, TypeScript & Vitest Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Run Unit, Security & Integration Tests
+        run: npx vitest run tests/unit/ tests/security/
+
+  firestore-rules-emulator:
+    name: Firestore Security Rules Emulator Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Setup Java (for Firebase Emulator)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Firestore Rules Unit Tests on Emulator
+        run: npx -y firebase-tools@latest emulators:exec --only firestore --project yalla-center-test "npx vitest run tests/security/firestore-rules-emulator.test.ts"
+
+  playwright-e2e:
+    name: Playwright E2E & Cross-Tenant Isolation
+    needs: [lint-typecheck-unit-security]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build Next.js app for E2E
+        run: npm run build
+
+      - name: Run Playwright E2E tests
+        env:
+          TEST_AUTH_BYPASS: '1'
+        run: npx playwright test
