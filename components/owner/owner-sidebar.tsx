@@ -157,7 +157,7 @@ export function OwnerSidebar({
         {/* Brand & Portal Header */}
         <div className="p-4 border-b border-[#1C2541] flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
-            <Link
+            <Link prefetch={false}
               href="/owner"
               onClick={onClose}
               className="inline-flex items-center gap-2 transition-transform hover:scale-[1.01] overflow-hidden"
@@ -220,7 +220,7 @@ export function OwnerSidebar({
 
             return (
               <div key={tab.href} className="space-y-1">
-                <Link
+                <Link prefetch={false}
                   href={tab.href}
                   onClick={onClose}
                   title={collapsed ? tab.title : undefined}
@@ -267,7 +267,7 @@ export function OwnerSidebar({
                     {FINANCE_SUB_TABS.map((sub) => {
                       const SubIcon = sub.icon;
                       return (
-                        <Link
+                        <Link prefetch={false}
                           key={sub.id}
                           href={sub.href}
                           onClick={onClose}
@@ -288,7 +288,7 @@ export function OwnerSidebar({
 
         {/* Bottom Actions: Public Site & Sign Out */}
         <div className="p-3 border-t border-[#1C2541] bg-[#070B19]/40 space-y-1">
-          <Link
+          <Link prefetch={false}
             href="/"
             onClick={onClose}
             title={collapsed ? 'الموقع التسويقي العام' : undefined}
@@ -300,7 +300,7 @@ export function OwnerSidebar({
             {!collapsed && <span>الموقع التسويقي العام</span>}
           </Link>
 
-          <Link
+          <Link prefetch={false}
             href="/login"
             onClick={onClose}
             title={collapsed ? 'تسجيل الخروج' : undefined}

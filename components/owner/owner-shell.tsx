@@ -46,7 +46,7 @@ export function OwnerShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-3">
-            <Link
+            <Link prefetch={false}
               href="/"
               className="hidden md:inline-flex text-xs font-bold px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-muted text-foreground transition-colors"
             >
