@@ -19,7 +19,9 @@ import {
   AlertCircle,
   AlertTriangle,
   RefreshCw,
+  Download,
 } from 'lucide-react';
+import { downloadTeacherMonthlyStatementPdf } from '@/lib/reports/monthly-pdfs';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -519,17 +521,39 @@ export default function TeacherPortalPage({ params }: { params: { centerSlug: st
                     <h2 className="text-base font-black text-foreground">كشف الحساب والمستحقات المالية</h2>
                     <p className="text-xs text-muted-foreground">عرض مباشر للحصص والمجموعات والسلف للشهر المحدد</p>
                   </div>
-                  <label className="text-xs font-bold text-foreground flex items-center gap-2">
-                    <span>شهر كشف الحساب:</span>
-                    <input
-                      className="rounded-xl border border-border bg-background px-3 py-1.5 text-sm font-mono"
-                      type="month"
-                      value={month}
-                      onChange={(event) => {
-                        if (event.target.value) setMonth(event.target.value);
-                      }}
-                    />
-                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="text-xs font-bold text-foreground flex items-center gap-2">
+                      <span>شهر كشف الحساب:</span>
+                      <input
+                        className="rounded-xl border border-border bg-background px-3 py-1.5 text-sm font-mono"
+                        type="month"
+                        value={month}
+                        onChange={(event) => {
+                          if (event.target.value) setMonth(event.target.value);
+                        }}
+                      />
+                    </label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        downloadTeacherMonthlyStatementPdf({
+                          teacherName: portal.teacher.fullName,
+                          centerName: centerDisplayName,
+                          month,
+                          gross: portal.account!.summary.gross,
+                          advances: portal.account!.summary.advances,
+                          net: portal.account!.summary.net,
+                          groups: portal.account!.groups,
+                        })
+                      }
+                      className="text-xs font-bold gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>تحميل كشف الحساب PDF</span>
+                    </Button>
+                  </div>
                 </div>
 
                 <StaggeredCardGrid columns={3}>

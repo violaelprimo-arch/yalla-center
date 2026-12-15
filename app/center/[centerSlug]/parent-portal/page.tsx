@@ -13,7 +13,9 @@ import {
   Award,
   Bell,
   ChevronDown,
+  Download,
 } from 'lucide-react';
+import { downloadStudentMonthlyReportPdf } from '@/lib/reports/monthly-pdfs';
 import { useTenant } from '@/components/layout/tenant-provider';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -192,7 +194,29 @@ export default function ParentPortalPage() {
         </div>
 
         {/* Desktop Selector & Mobile Drawer Trigger */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              downloadStudentMonthlyReportPdf({
+                studentName: activeChild.fullName,
+                studentCode: activeChild.studentCode || activeChild.id,
+                centerName: tenant.nameAr,
+                month: new Date().toISOString().slice(0, 7),
+                attendancePresent: presentCount,
+                attendanceTotal: attendance.length,
+                attendanceRate,
+                balanceDue: activeChild.balanceDue || 0,
+                enrollmentsCount: enrollments.length,
+              })
+            }
+            className="text-xs font-bold gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>تقرير الأداء الشهري PDF</span>
+          </Button>
           <button
             type="button"
             onClick={() => setChildSwitcherOpen(true)}
