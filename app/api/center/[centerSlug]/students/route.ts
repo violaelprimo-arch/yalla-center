@@ -13,6 +13,7 @@ import {
   FirebaseAuthError,
   verifyFirebaseIdToken,
 } from '@/lib/firebase/server';
+import { recordAuditLog } from '@/lib/firebase/audit-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,7 +65,7 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
 export async function POST(req: NextRequest, { params }: RouteContext) {
   try {
     const { centerSlug } = await Promise.resolve(params);
-    const { tenant, store } = await resolveAuth(req, centerSlug, [
+    const { tenant, store, staff } = await resolveAuth(req, centerSlug, [
       'CENTER_ADMIN',
       'BRANCH_MANAGER',
       'RECEPTIONIST',
@@ -76,12 +77,25 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
       return reply({ success: false, error: 'اسم الطالب والمرحلة والصف حقول مطلوبة' }, 400);
     }
 
+    const isEdit = Boolean(body.id);
     const studentId = body.id || `std-${Date.now()}`;
     const student = await saveFirestoreStudent(store, tenant.id, {
       ...body,
       id: studentId,
       studentCode: body.studentCode || `STD-${Math.floor(1000 + Math.random() * 9000)}`,
     });
+
+    await recordAuditLog(store, {
+      tenantId: tenant.id,
+      actorUid: staff.uid,
+      actorRole: staff.role,
+      actorName: staff.displayName,
+      action: isEdit ? 'STUDENT_UPDATE' : 'STUDENT_CREATE',
+      targetType: 'student',
+      targetId: student.id,
+      after: { fullName: student.fullName, stage: student.stage, grade: student.grade, isActive: student.isActive },
+      userAgent: req.headers.get('user-agent') || 'unknown',
+    }).catch(() => {});
 
     return reply({ success: true, data: student, message: 'تم حفظ بيانات الطالب في السحابة بنجاح' });
   } catch (err) {

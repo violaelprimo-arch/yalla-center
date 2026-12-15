@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -12,6 +12,7 @@ import {
   Award,
   BookOpen,
   Wallet,
+  ShieldCheck,
 } from 'lucide-react';
 import { Sidebar } from './sidebar';
 import { Header } from './header';
@@ -19,14 +20,33 @@ import { useTenant } from './tenant-provider';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { MobileBottomNav } from '@/components/ui/collapsible-sidebar';
-import { signOutFirebaseStaff } from '@/lib/firebase/client';
+import { authorizedFetch, signOutFirebaseStaff } from '@/lib/firebase/client';
 
 export function TenantLayout({ children }: { children: React.ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
-  const { tenant, currentRole, currentUser } = useTenant();
+  const { tenant, currentRole, currentUser, masterData } = useTenant();
+
+  useEffect(() => {
+    if (currentRole !== 'PLATFORM_OWNER' || !masterData.auth.idToken || !tenant?.id) return;
+    const visitKey = `yc_owner_audit_${tenant.id}`;
+    try {
+      if (sessionStorage.getItem(visitKey) === '1') return;
+      sessionStorage.setItem(visitKey, '1');
+    } catch {}
+    void authorizedFetch(`/api/center/${encodeURIComponent(tenant.slug)}/audit-logs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'OWNER_CENTER_ACCESS',
+        targetType: 'center',
+        targetId: tenant.id,
+        after: { centerSlug: tenant.slug, centerName: tenant.nameAr },
+      }),
+    }).catch(() => {});
+  }, [currentRole, masterData.auth.idToken, tenant?.id, tenant?.slug, tenant?.nameAr]);
 
   const normalizedPath = pathname.replace(/\/+$/, '');
   const isVerifiedSession = currentUser.id !== 'unverified-session';
@@ -157,6 +177,26 @@ export function TenantLayout({ children }: { children: React.ReactNode }) {
           sidebarCollapsed ? 'lg:pr-20' : 'lg:pr-64'
         }`}
       >
+        {currentRole === 'PLATFORM_OWNER' && (
+          <div
+            role="status"
+            className="sticky top-0 z-30 bg-purple-600 text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-md"
+          >
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>
+                <strong>وضع الوصول الشامل لمالك المنصة:</strong> أنت تتصفح سنتر «{tenant.nameAr}» بصلاحيات كاملة (يتم توثيق الدخول في سجل النشاط).
+              </span>
+            </div>
+            <Link
+              href="/owner/centers"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white text-purple-700 hover:bg-purple-50 font-bold transition-colors shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>خروج من السنتر</span>
+            </Link>
+          </div>
+        )}
         <Header onMenuToggle={() => setMenuOpen((value) => !value)} menuOpen={menuOpen} />
         <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
       </div>

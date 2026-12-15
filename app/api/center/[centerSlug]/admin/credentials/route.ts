@@ -12,6 +12,7 @@ import {
   createOrUpdateCenterAdminCredentials,
   validateAdminUsername,
 } from '@/lib/firebase/center-admin-service';
+import { recordAuditLog } from '@/lib/firebase/audit-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -95,7 +96,7 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
 export async function POST(req: NextRequest, { params }: RouteContext) {
   try {
     const { centerSlug } = await Promise.resolve(params);
-    const { tenant, store, bearer } = await authorizeCenterAdmin(req, centerSlug);
+    const { tenant, store, bearer, uid } = await authorizeCenterAdmin(req, centerSlug);
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
@@ -134,6 +135,18 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
       },
       bearer
     );
+
+    await recordAuditLog(store, {
+      tenantId: tenant.id,
+      actorUid: uid,
+      actorRole: 'CENTER_ADMIN',
+      action: 'CREDENTIALS_UPDATE',
+      targetType: 'credentials',
+      targetId: result.uid,
+      before: { username: currentUsername },
+      after: { username: result.username, passwordChanged: Boolean(newPassword) },
+      userAgent: req.headers.get('user-agent') || 'unknown',
+    }).catch(() => {});
 
     return reply({
       success: true,

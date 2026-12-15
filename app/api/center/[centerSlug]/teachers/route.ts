@@ -11,6 +11,7 @@ import {
   listTeacherProfiles, readTeacherPortal, saveTeacherProfile, submitTeacherExtraSession, TeacherServiceError,
 } from '@/lib/firebase/teacher-service';
 import { extraSessionSchema, teacherIdSchema, teacherInputSchema } from '@/lib/teachers/profile';
+import { recordAuditLog } from '@/lib/firebase/audit-service';
 
 export const dynamic = 'force-dynamic';
 type Params = { params: { centerSlug: string } | Promise<{ centerSlug: string }> };
@@ -113,20 +114,49 @@ export async function POST(req: NextRequest, { params }: Params) {
       return reply({ request: await submitTeacherExtraSession({ ...context, dal: await loadGroupProvider(context.store, context.tenant, context.dal) }, teacher, input.request) });
     }
     await assertTeacherManager(context.store, token.uid, context.tenant.id, false, token.email, token.rawClaims);
+    const userAgent = req.headers.get('user-agent') || 'unknown';
+    const actorRole = typeof token.rawClaims?.role === 'string' ? token.rawClaims.role : 'CENTER_ADMIN';
     if (input.action === 'archive') {
-      return reply({ profile: await archiveTeacherProfile(context, input.id, input.version) });
+      const archived = await archiveTeacherProfile(context, input.id, input.version);
+      await recordAuditLog(context.store, {
+        tenantId: context.tenant.id,
+        actorUid: token.uid,
+        actorRole,
+        actorName: token.name || token.email,
+        action: 'TEACHER_ARCHIVE',
+        targetType: 'teacher',
+        targetId: archived.id,
+        after: { fullName: archived.fullName, active: archived.active },
+        userAgent,
+      }).catch(() => {});
+      return reply({ profile: archived });
     }
-    return reply({
-      profile: await saveTeacherProfile(
-        context,
-        input.id,
-        input.version,
-        input.input,
-        input.password,
-        undefined,
-        { uid: token.uid, idToken }
-      ),
-    });
+    const saved = await saveTeacherProfile(
+      context,
+      input.id,
+      input.version,
+      input.input,
+      input.password,
+      undefined,
+      { uid: token.uid, idToken }
+    );
+    await recordAuditLog(context.store, {
+      tenantId: context.tenant.id,
+      actorUid: token.uid,
+      actorRole,
+      actorName: token.name || token.email,
+      action: input.version === 0 ? 'TEACHER_CREATE' : 'TEACHER_UPDATE',
+      targetType: 'teacher',
+      targetId: saved.id,
+      after: {
+        fullName: saved.fullName,
+        permissions: saved.permissions,
+        tabs: saved.tabs,
+        active: saved.active,
+      },
+      userAgent,
+    }).catch(() => {});
+    return reply({ profile: saved });
   } catch (error) {
     return errorReply(error);
   }

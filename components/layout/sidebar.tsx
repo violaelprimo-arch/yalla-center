@@ -25,11 +25,16 @@ import {
   ChevronLeft,
   ChevronRight,
   Video,
+  Shield,
+  CreditCard,
+  Calculator,
+  UserCog,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useFirebaseAuthSession } from '@/lib/firebase/client';
 import { UserRole } from '@/lib/dal/types';
 import { useTenant } from './tenant-provider';
+import { CenterAccountsModal } from './center-accounts-modal';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { BrandIcon } from '@/components/brand/brand-icon';
 import { RTLIcon } from '@/components/ui/rtl-icon';
@@ -57,10 +62,28 @@ export const CENTER_NAV_ITEMS: CenterNavItem[] = [
       'BRANCH_MANAGER',
       'ACCOUNTANT',
       'RECEPTIONIST',
-      'TEACHER',
-      'STUDENT',
-      'PARENT',
     ],
+  },
+  {
+    id: 'admin',
+    titleAr: 'مركز الإدارة والرقابة',
+    href: (slug) => `/center/${slug}/admin`,
+    icon: Shield,
+    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN'],
+  },
+  {
+    id: 'branch',
+    titleAr: 'بوابة مدير الفرع',
+    href: (slug) => `/center/${slug}/branch`,
+    icon: Building2,
+    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER'],
+  },
+  {
+    id: 'accountant',
+    titleAr: 'بوابة المحاسب',
+    href: (slug) => `/center/${slug}/accountant`,
+    icon: Calculator,
+    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'ACCOUNTANT'],
   },
   {
     id: 'student-portal',
@@ -83,7 +106,7 @@ export const CENTER_NAV_ITEMS: CenterNavItem[] = [
     titleAr: 'بوابة المعلم',
     href: (slug) => `/teacher/${slug}`,
     icon: Briefcase,
-    roles: ['PLATFORM_OWNER', 'TEACHER'],
+    roles: ['TEACHER'],
     badge: 'معلم',
   },
   {
@@ -151,6 +174,21 @@ export const CENTER_NAV_ITEMS: CenterNavItem[] = [
     href: (slug) => `/center/${slug}/notifications`,
     icon: Bell,
     roles: ['PLATFORM_OWNER', 'CENTER_ADMIN', 'BRANCH_MANAGER'],
+  },
+  {
+    id: 'activity-log',
+    titleAr: 'سجل النشاط',
+    href: (slug) => `/center/${slug}/activity-log`,
+    icon: Shield,
+    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN'],
+    badge: 'مراجعة',
+  },
+  {
+    id: 'subscription',
+    titleAr: 'اشتراك السنتر والفوترة',
+    href: (slug) => `/center/${slug}/subscription`,
+    icon: CreditCard,
+    roles: ['PLATFORM_OWNER', 'CENTER_ADMIN'],
   },
   {
     id: 'profile',
@@ -231,6 +269,13 @@ export function Sidebar({
     pathname.startsWith(`/center/${tenant.slug}/branches-list`);
 
   const [isMasterDataOpen, setIsMasterDataOpen] = React.useState(isMasterDataActive);
+  const [accountsModalOpen, setAccountsModalOpen] = React.useState(false);
+
+  const canManageAccounts =
+    currentRole === 'CENTER_ADMIN' || currentRole === 'PLATFORM_OWNER';
+  const isAuthenticated = Boolean(
+    auth.user || (auth.idToken && currentUser.id !== 'unverified-session')
+  );
 
   React.useEffect(() => {
     if (isMasterDataActive) {
@@ -435,11 +480,26 @@ export function Sidebar({
             </React.Fragment>
           );
         })}
+
+        {canManageAccounts && (
+          <button
+            type="button"
+            onClick={() => setAccountsModalOpen(true)}
+            title={collapsed ? 'إدارة حسابات الدخول' : undefined}
+            className={cn(
+              'w-full group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 text-slate-300 hover:text-white hover:bg-[#111A38]/60 cursor-pointer',
+              collapsed && 'justify-center px-2'
+            )}
+          >
+            <UserCog className="w-5 h-5 shrink-0 text-brand-cyan-400" />
+            {!collapsed && <span className="flex-1 text-right truncate">إدارة حسابات الدخول</span>}
+          </button>
+        )}
       </nav>
 
       {/* User Card Footer */}
       <div className="p-3 border-t border-[#1C2541] bg-[#070B19]/50">
-        {auth.user ? (
+        {isAuthenticated ? (
           <Link
             href={`/center/${tenant.slug}/profile`}
             className="flex items-center gap-3 p-2 rounded-xl hover:bg-[#111A38] transition-colors group"
@@ -495,6 +555,12 @@ export function Sidebar({
           </Link>
         )}
       </div>
+      {canManageAccounts && (
+        <CenterAccountsModal
+          isOpen={accountsModalOpen}
+          onClose={() => setAccountsModalOpen(false)}
+        />
+      )}
     </aside>
   );
 }

@@ -2096,7 +2096,24 @@ service cloud.firestore {
       allow delete: if isPlatformOwner() || isCenterAdmin(resource.data.tenantId);
     }
 
-    // 32. Default closed guardrail
+    // 32. Append-only per-tenant audit logs
+    match /audit_logs/{logId} {
+      allow read: if isPlatformOwner() || isCenterAdmin(resource.data.tenantId);
+      allow create: if isStaffMember(request.resource.data.tenantId) &&
+        isValidTenantId(request.resource.data.tenantId) &&
+        request.resource.data.id == logId &&
+        request.resource.data.actorUid == request.auth.uid &&
+        request.resource.data.actorRole is string &&
+        request.resource.data.action is string &&
+        request.resource.data.targetType is string &&
+        request.resource.data.targetId is string &&
+        request.resource.data.timestamp == request.time &&
+        request.resource.data.userAgent is string &&
+        request.resource.data.userAgent.size() <= 500;
+      allow update, delete: if false;
+    }
+
+    // 33. Default closed guardrail
     match /{document=**} {
       allow read, write: if false;
     }

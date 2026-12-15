@@ -12,7 +12,7 @@ import {
   assertFails,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 
 const PROJECT_ID = 'yalla-center-rules-test';
 const TENANT_A = 'tenant-elmaher-001';
@@ -262,5 +262,32 @@ describe.skipIf(!hasEmulatorHost)('Firestore Security Rules — Emulator Unit Te
 
     await assertSucceeds(getDoc(doc(parent1, 'center_students/student-1')));
     await assertFails(getDoc(doc(parent1, 'center_students/student-2')));
+  });
+
+  it('enforces append-only per-tenant audit_logs (create with serverTimestamp, admin/owner read, deny update/delete & cross-tenant)', async () => {
+    const adminA = testEnv.authenticatedContext('uid-admin-a').firestore();
+    const adminB = testEnv.authenticatedContext('uid-admin-b').firestore();
+    const accountant = testEnv.authenticatedContext('uid-accountant-a').firestore();
+    const teacher1 = testEnv.authenticatedContext('uid-teacher-1').firestore();
+
+    await assertSucceeds(
+      setDoc(doc(accountant, 'audit_logs/audit-1'), {
+        id: 'audit-1',
+        tenantId: TENANT_A,
+        actorUid: 'uid-accountant-a',
+        actorRole: 'ACCOUNTANT',
+        action: 'PAYMENT_COLLECT',
+        targetType: 'payment',
+        targetId: 'pay-1',
+        timestamp: serverTimestamp(),
+        userAgent: 'vitest-emulator',
+      })
+    );
+
+    await assertSucceeds(getDoc(doc(adminA, 'audit_logs/audit-1')));
+    await assertFails(getDoc(doc(adminB, 'audit_logs/audit-1')));
+    await assertFails(getDoc(doc(teacher1, 'audit_logs/audit-1')));
+    await assertFails(updateDoc(doc(adminA, 'audit_logs/audit-1'), { action: 'TAMPERED' }));
+    await assertFails(deleteDoc(doc(adminA, 'audit_logs/audit-1')));
   });
 });

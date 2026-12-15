@@ -19,6 +19,7 @@ import {
   FirebaseAuthError,
   verifyFirebaseIdToken,
 } from '@/lib/firebase/server';
+import { recordAuditLog } from '@/lib/firebase/audit-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -103,6 +104,7 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
       'PLATFORM_OWNER',
     ]);
 
+    const userAgent = req.headers.get('user-agent') || 'unknown';
     const body = await req.json();
 
     if (type === 'invoice') {
@@ -110,6 +112,22 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
         ...body,
         id: body.id || `inv-${Date.now()}`,
       } as Invoice);
+      await recordAuditLog(store, {
+        tenantId: tenant.id,
+        actorUid: staff.uid,
+        actorRole: staff.role,
+        actorName: staff.displayName,
+        action: Number(invoice.discountAmount || 0) > 0 ? 'DISCOUNT_APPLY' : 'INVOICE_CREATE',
+        targetType: 'invoice',
+        targetId: invoice.id,
+        after: {
+          studentId: invoice.studentId,
+          totalAmount: invoice.totalAmount,
+          discountAmount: invoice.discountAmount ?? 0,
+          status: invoice.status,
+        },
+        userAgent,
+      }).catch(() => {});
       return reply({ success: true, data: invoice, message: 'تم حفظ الفاتورة سحابياً' });
     }
 
@@ -119,6 +137,22 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
         id: body.id || `pay-${Date.now()}`,
         cashierUserId: body.cashierUserId || staff.uid,
       } as Payment);
+      await recordAuditLog(store, {
+        tenantId: tenant.id,
+        actorUid: staff.uid,
+        actorRole: staff.role,
+        actorName: staff.displayName,
+        action: 'PAYMENT_COLLECT',
+        targetType: 'payment',
+        targetId: payment.id,
+        after: {
+          invoiceId: payment.invoiceId,
+          studentId: payment.studentId,
+          amountPaid: payment.amountPaid,
+          paymentMethod: payment.paymentMethod,
+        },
+        userAgent,
+      }).catch(() => {});
       return reply({ success: true, data: payment, message: 'تم تسجيل سند القبض سحابياً' });
     }
 
@@ -128,6 +162,17 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
         id: body.id || `exp-${Date.now()}`,
         createdByUserId: body.createdByUserId || staff.uid,
       } as Expense);
+      await recordAuditLog(store, {
+        tenantId: tenant.id,
+        actorUid: staff.uid,
+        actorRole: staff.role,
+        actorName: staff.displayName,
+        action: 'EXPENSE_CREATE',
+        targetType: 'expense',
+        targetId: expense.id,
+        after: { amount: expense.amount, category: expense.category, description: expense.description },
+        userAgent,
+      }).catch(() => {});
       return reply({ success: true, data: expense, message: 'تم تسجيل المصروف سحابياً' });
     }
 
@@ -136,6 +181,17 @@ export async function POST(req: NextRequest, { params }: RouteContext) {
         ...body,
         id: body.id || `shift-${Date.now()}`,
       });
+      await recordAuditLog(store, {
+        tenantId: tenant.id,
+        actorUid: staff.uid,
+        actorRole: staff.role,
+        actorName: staff.displayName,
+        action: shift.status === 'closed' ? 'SHIFT_CLOSE' : 'SHIFT_CLOSE',
+        targetType: 'shift',
+        targetId: shift.id,
+        after: { status: shift.status, actualCash: shift.actualCash, openingCash: shift.openingCash },
+        userAgent,
+      }).catch(() => {});
       return reply({ success: true, data: shift, message: 'تم حفظ بيانات الوردية سحابياً' });
     }
 

@@ -111,6 +111,7 @@ export interface FirestoreWriteOperation {
   documentPath: string; // e.g. "lesson_grades/exam1_std1"
   data?: Record<string, unknown>;
   currentDocument?: { exists?: boolean; updateTime?: string };
+  serverTimestamps?: string[];
 }
 
 export interface StructuredFilter {
@@ -242,6 +243,14 @@ export class FirestoreRestClient {
           name,
           fields: encodeFirestoreFields(w.data ?? {}),
         },
+        ...(w.serverTimestamps && w.serverTimestamps.length > 0
+          ? {
+              updateTransforms: w.serverTimestamps.map((fieldPath) => ({
+                fieldPath,
+                setToServerValue: 'REQUEST_TIME',
+              })),
+            }
+          : {}),
         ...(w.currentDocument ? { currentDocument: w.currentDocument } : {}),
       };
     });
