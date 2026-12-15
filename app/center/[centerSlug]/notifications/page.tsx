@@ -29,6 +29,7 @@ import { InteractiveDonutChart } from '@/components/ui/interactive-chart';
 import {
   renderNotificationContent,
 } from '@/lib/notifications/formatter';
+import { OverdueReminderSettingsCard } from '@/components/notifications/overdue-reminder-settings-card';
 
 interface NotificationItem {
   id: string;
@@ -55,7 +56,7 @@ interface StatsData {
 }
 
 export default function NotificationsPage() {
-  const { tenant, masterData } = useTenant();
+  const { tenant, currentRole, masterData } = useTenant();
   const token = masterData.auth.idToken;
 
   const [logs, setLogs] = useState<NotificationItem[]>([]);
@@ -384,6 +385,14 @@ export default function NotificationsPage() {
             { id: 'pending', label: 'قيد الانتظار', value: stats.pending, color: '#F59E0B' },
             { id: 'failed', label: 'فشل الإرسال', value: stats.failed, color: '#EF4444' },
           ].filter((d) => d.value > 0)}
+        />
+      )}
+
+      {['CENTER_ADMIN', 'PLATFORM_OWNER', 'ACCOUNTANT'].includes(currentRole) && (
+        <OverdueReminderSettingsCard
+          tenantId={tenant.id}
+          centerSlug={tenant.slug}
+          idToken={masterData.auth.idToken}
         />
       )}
 
