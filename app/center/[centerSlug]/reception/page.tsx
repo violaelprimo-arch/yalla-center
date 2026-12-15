@@ -6,6 +6,8 @@ import {
   Camera,
   RefreshCw,
   Search,
+  WifiOff,
+  Wifi,
 } from 'lucide-react';
 import { useTenant } from '@/components/layout/tenant-provider';
 import { Badge } from '@/components/ui/badge';
@@ -45,6 +47,12 @@ import { useTeacherContracts } from '@/lib/teachers/client';
 import { matchLegacyTeacherContract, LEGACY_TEACHER_MODELS } from '@/lib/teachers/profile';
 import { calculateTeacherSessionPay, countTeacherSessionAttendance } from '@/lib/teachers/session-compensation';
 import { GROUP_PRICING_LABELS } from '@/lib/timetable/group-schedule';
+import {
+  enqueueOfflineScan,
+  flushOfflineScans,
+  isLikelyNetworkError,
+  listOfflineScans,
+} from '@/lib/attendance/offline-queue';
 
 const currency = new Intl.NumberFormat('ar-EG', { style: 'currency', currency: 'EGP' });
 
@@ -114,6 +122,67 @@ export default function ReceptionScanPage() {
   // Quick Payment Modal
   const [paymentStudent, setPaymentStudent] = useState<User | null>(null);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState<boolean>(false);
+
+  // Offline PWA Queue State
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [pendingOfflineCount, setPendingOfflineCount] = useState<number>(0);
+  const [isSyncingOffline, setIsSyncingOffline] = useState<boolean>(false);
+
+  const refreshPendingQueueCount = useCallback(async () => {
+    try {
+      const items = await listOfflineScans(tenant.id);
+      setPendingOfflineCount(items.length);
+    } catch {
+      // ignore
+    }
+  }, [tenant.id]);
+
+  const syncOfflineQueue = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    setIsSyncingOffline(true);
+    try {
+      const result = await flushOfflineScans({
+        tenantId: tenant.id,
+        centerSlug: tenant.slug,
+        idToken: masterData.auth.idToken,
+      });
+      setPendingOfflineCount(result.remaining);
+      if (result.synced > 0) {
+        playSuccessChime();
+        setHudData({
+          state: 'success',
+          messageAr: `تمت مزامنة ${result.synced} عمليات حضور مسجلة مسبقًا أثناء انقطاع الإنترنت.`,
+        });
+      }
+    } finally {
+      setIsSyncingOffline(false);
+    }
+  }, [tenant.id, tenant.slug, masterData.auth.idToken]);
+
+  useEffect(() => {
+    void refreshPendingQueueCount();
+  }, [refreshPendingQueueCount]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      setIsOnline(true);
+      void syncOfflineQueue();
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    if (navigator.onLine && pendingOfflineCount > 0) {
+      void syncOfflineQueue();
+    }
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [syncOfflineQueue, pendingOfflineCount]);
 
   // Load initial mute state
   useEffect(() => {
@@ -214,6 +283,37 @@ export default function ReceptionScanPage() {
       }
 
       setIsProcessingScan(true);
+
+      const queueForOffline = async () => {
+        const queued = await enqueueOfflineScan({
+          tenantId: tenant.id,
+          centerSlug: tenant.slug,
+          sessionId: selectedSession.id,
+          studentCodeOrBarcode: trimmedCode,
+          verificationMethod: method,
+        });
+        await refreshPendingQueueCount();
+        playWarningChime();
+        setHudData({
+          state: 'warning',
+          scannedCode: trimmedCode,
+          duplicate: queued.alreadyQueued,
+          messageAr: queued.alreadyQueued
+            ? `الطالب (${trimmedCode}) مسجل بالفعل في طابور الانتظار لهذه الحصة.`
+            : `غير متصل — تم حفظ حضور (${trimmedCode}) في الطابور المحلي للمزامنة تلقائياً عند عودة الإنترنت.`,
+        });
+      };
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        try {
+          await queueForOffline();
+        } finally {
+          setIsProcessingScan(false);
+          setManualCodeInput('');
+        }
+        return;
+      }
+
       const dal = getDataProvider(masterData.auth.idToken || undefined);
 
       try {
@@ -281,13 +381,17 @@ export default function ReceptionScanPage() {
         // Refresh stats
         refreshSessionData();
       } catch (err: unknown) {
-        playErrorChime();
-        const errorMessage = err instanceof Error ? err.message : 'تعذر تسجيل حضور الطالب';
-        setHudData({
-          state: 'error',
-          scannedCode: trimmedCode,
-          messageAr: errorMessage,
-        });
+        if (isLikelyNetworkError(err)) {
+          await queueForOffline();
+        } else {
+          playErrorChime();
+          const errorMessage = err instanceof Error ? err.message : 'تعذر تسجيل حضور الطالب';
+          setHudData({
+            state: 'error',
+            scannedCode: trimmedCode,
+            messageAr: errorMessage,
+          });
+        }
       } finally {
         setIsProcessingScan(false);
         setManualCodeInput('');
@@ -401,6 +505,42 @@ export default function ReceptionScanPage() {
           </Button>
         </div>
       </div>
+
+      {/* Offline Queue & Connectivity Status Banner */}
+      {(!isOnline || pendingOfflineCount > 0) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs font-bold ${
+            !isOnline
+              ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+              : 'border-brand-cyan-500/40 bg-brand-cyan-500/10 text-brand-cyan-700 dark:text-brand-cyan-300'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {!isOnline ? <WifiOff className="w-4 h-4 shrink-0" /> : <Wifi className="w-4 h-4 shrink-0" />}
+            <span>
+              {!isOnline
+                ? `غير متصل — ${pendingOfflineCount} عمليات في الانتظار`
+                : isSyncingOffline
+                  ? `جارٍ مزامنة ${pendingOfflineCount} عمليات في الانتظار...`
+                  : `متصل — ${pendingOfflineCount} عمليات في الانتظار للمزامنة`}
+            </span>
+          </div>
+          {isOnline && pendingOfflineCount > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSyncingOffline}
+              onClick={() => void syncOfflineQueue()}
+              className="h-8 text-xs font-bold"
+            >
+              {isSyncingOffline ? 'جارٍ المزامنة...' : 'مزامنة الآن'}
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* Hardware Laser Scanner Listener */}
       <BarcodeListener

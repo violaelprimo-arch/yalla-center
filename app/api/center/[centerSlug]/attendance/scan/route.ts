@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getReceptionDataProvider, isCloudProductionMode } from '@/lib/dal/factory';
 import { receptionSessionState } from '@/lib/attendance/reception';
@@ -34,6 +35,7 @@ export async function POST(
     }
 
     let verifiedCashierUid: string | undefined;
+    let idempotencyStore: Awaited<ReturnType<typeof createServerFirestoreStore>> | null = null;
     if (isCloudProductionMode() || bearer) {
       if (!bearer) {
         return NextResponse.json(
@@ -51,10 +53,11 @@ export async function POST(
         'PLATFORM_OWNER',
       ]);
       verifiedCashierUid = uid;
+      idempotencyStore = store;
     }
 
     const body = await req.json();
-    const { sessionId, studentCodeOrBarcode, verificationMethod, cashierUserId } = body;
+    const { sessionId, studentCodeOrBarcode, verificationMethod, cashierUserId, idempotencyKey } = body;
 
     if (!sessionId || !studentCodeOrBarcode) {
       return NextResponse.json(
@@ -65,6 +68,25 @@ export async function POST(
         },
         { status: 400 }
       );
+    }
+
+    // Server-side idempotency key deduplication for offline-queued retries
+    const cleanIdempotencyKey = typeof idempotencyKey === 'string' ? idempotencyKey.trim() : '';
+    const idempotencyDocPath =
+      cleanIdempotencyKey && idempotencyStore
+        ? `attendance_idempotency/${tenant.id}_${createHash('sha256').update(cleanIdempotencyKey).digest('hex')}`
+        : null;
+
+    if (idempotencyDocPath && idempotencyStore) {
+      const existingOp = await idempotencyStore
+        .getDocument<{ result: Record<string, unknown> }>(idempotencyDocPath)
+        .catch(() => null);
+      if (existingOp?.exists && existingOp.data?.result) {
+        return NextResponse.json(
+          { ...existingOp.data.result, idempotentReplay: true },
+          { status: 200 }
+        );
+      }
     }
 
     const session = await dal.getSessionById(tenant.id, sessionId);
@@ -102,6 +124,23 @@ export async function POST(
           verificationMethod: verificationMethod || 'barcode',
           cashierUserId: verifiedCashierUid || cashierUserId,
         });
+
+    if (idempotencyDocPath && idempotencyStore) {
+      await idempotencyStore
+        .commit([
+          {
+            type: 'set',
+            documentPath: idempotencyDocPath,
+            data: {
+              tenantId: tenant.id,
+              idempotencyKey: cleanIdempotencyKey,
+              result,
+              createdAt: new Date().toISOString(),
+            },
+          },
+        ])
+        .catch(() => {});
+    }
 
     return NextResponse.json(result, { status: 200 });
   } catch (err: unknown) {

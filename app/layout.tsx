@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Cairo } from 'next/font/google';
 import './globals.css';
 import { MotionRootProvider } from '@/components/providers/motion-root-provider';
+import { PwaProvider } from '@/components/providers/pwa-provider';
 
 const cairo = Cairo({
   subsets: ['arabic', 'latin'],
@@ -45,6 +46,7 @@ export const metadata: Metadata = {
     description: SITE_DESCRIPTION,
     images: ['/brand/og-cover.png'],
   },
+  manifest: '/manifest.json',
   icons: {
     icon: '/brand/yalla-center-icon.png',
     apple: '/brand/yalla-center-icon.png',
@@ -86,6 +88,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-screen bg-background font-sans text-foreground antialiased selection:bg-brand-cyan-500 selection:text-white">
+        <PwaProvider />
         <MotionRootProvider>{children}</MotionRootProvider>
       </body>
     </html>
