@@ -14,6 +14,11 @@ import {
   type StaffMembershipRecord,
 } from '@/lib/firebase/server';
 import { getDataProvider } from '@/lib/dal/factory';
+import {
+  isPathAllowedForRole,
+  resolvePortalRouteForRole,
+} from '@/lib/auth/portal-routing';
+import { applySecurityHeaders } from '@/lib/security/headers';
 
 interface CachedMiddlewareAuth {
   uid: string;
@@ -47,49 +52,6 @@ function writeMiddlewareAuthCache(key: string, entry: CachedMiddlewareAuth): voi
   middlewareAuthCache.set(key, entry);
 }
 
-function isRoleAllowedForPath(pathname: string, role: string): boolean {
-  if (role === 'PLATFORM_OWNER') return true;
-
-  if (pathname.startsWith('/owner')) {
-    return false;
-  }
-
-  if (pathname.startsWith('/teacher/')) {
-    return role === 'TEACHER';
-  }
-
-  // Finance is strictly for Center Admin, Branch Manager, and Accountant
-  if (/\/center\/[^/]+\/finance(\/.*)?$/.test(pathname)) {
-    return ['CENTER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT'].includes(role);
-  }
-
-  // Teachers management is strictly for Center Admin
-  if (/\/center\/[^/]+\/teachers(\/.*)?$/.test(pathname)) {
-    return ['CENTER_ADMIN'].includes(role);
-  }
-
-  // Master data management (stages, subjects, branches)
-  if (
-    /\/center\/[^/]+\/stages(\/.*)?$/.test(pathname) ||
-    /\/center\/[^/]+\/subjects(\/.*)?$/.test(pathname) ||
-    /\/center\/[^/]+\/branches-list(\/.*)?$/.test(pathname)
-  ) {
-    return ['CENTER_ADMIN', 'BRANCH_MANAGER'].includes(role);
-  }
-
-  // Reception
-  if (/\/center\/[^/]+\/reception(\/.*)?$/.test(pathname)) {
-    return ['CENTER_ADMIN', 'BRANCH_MANAGER', 'RECEPTIONIST'].includes(role);
-  }
-
-  // Students management
-  if (/\/center\/[^/]+\/students(\/.*)?$/.test(pathname)) {
-    return ['CENTER_ADMIN', 'BRANCH_MANAGER', 'ACCOUNTANT', 'RECEPTIONIST'].includes(role);
-  }
-
-  return true;
-}
-
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -100,9 +62,10 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/login') ||
     pathname.startsWith('/auth/refresh') ||
     pathname.startsWith('/api/auth') ||
-    pathname.startsWith('/api/version')
+    pathname.startsWith('/api/version') ||
+    pathname.startsWith('/api/security/csp-report')
   ) {
-    return NextResponse.next();
+    return applySecurityHeaders(NextResponse.next(), pathname);
   }
 
   const isTestEnv = process.env.NODE_ENV === 'test';
@@ -129,49 +92,48 @@ export async function middleware(request: NextRequest) {
       request.headers.get('x-user-id') ||
       'user-admin-maher';
 
-    if (pathname.startsWith('/owner') && userRole !== 'PLATFORM_OWNER') {
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = `/center/${userTenantSlug || 'al-maher'}`;
-      return NextResponse.redirect(redirectUrl);
-    }
+    const hasExplicitTenantConstraint =
+      request.headers.has('x-tenant-slug') || request.cookies.has('yc_tenant');
 
-    if (!isRoleAllowedForPath(pathname, userRole)) {
-      if (pathname.startsWith('/api/')) {
-        return new NextResponse(
-          JSON.stringify({
-            error: 'FORBIDDEN',
-            status: 403,
-            message: 'غير مصرح لك بالوصول إلى هذا المورد',
-          }),
-          { status: 403, headers: { 'content-type': 'application/json' } }
-        );
-      }
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = userRole === 'STUDENT'
-        ? `/center/${userTenantSlug || 'al-maher'}/student-portal`
-        : `/center/${userTenantSlug || 'al-maher'}`;
-      return NextResponse.redirect(redirectUrl);
-    }
-
-    if (pathname.startsWith('/center/')) {
+    // 1. Check cross-tenant boundary BEFORE role-portal redirect so foreign-tenant requests always return 403
+    if (pathname.startsWith('/center/') || pathname.startsWith('/teacher/')) {
       const segments = pathname.split('/').filter(Boolean);
       const requestedCenterSlug = segments[1];
-      const hasExplicitTenantConstraint =
-        request.headers.has('x-tenant-slug') || request.cookies.has('yc_tenant');
       if (
         requestedCenterSlug &&
         hasExplicitTenantConstraint &&
         userRole !== 'PLATFORM_OWNER' &&
         userTenantSlug !== requestedCenterSlug
       ) {
-        return new NextResponse(
-          JSON.stringify({
-            error: 'FORBIDDEN',
-            status: 403,
-            message: 'Cross-tenant access rejected: غير مصرح لك بالدخول إلى بيانات هذا السنتر',
-          }),
-          { status: 403, headers: { 'content-type': 'application/json' } }
+        return applySecurityHeaders(
+          new NextResponse(
+            JSON.stringify({
+              error: 'FORBIDDEN',
+              status: 403,
+              message: 'Cross-tenant access rejected: غير مصرح لك بالدخول إلى بيانات هذا السنتر',
+            }),
+            { status: 403, headers: { 'content-type': 'application/json' } }
+          ),
+          pathname
         );
+      }
+    }
+
+    // 2. Apply page-route RBAC only to non-/api/ paths
+    const isGuardedPage =
+      !pathname.startsWith('/api/') &&
+      (pathname === '/owner' ||
+        pathname.startsWith('/owner/') ||
+        pathname.startsWith('/center/') ||
+        pathname === '/teacher' ||
+        pathname.startsWith('/teacher/'));
+
+    if (isGuardedPage && !pathname.includes('/exams/run') && !pathname.includes('/exams/runner') && !pathname.includes('/exams/printable')) {
+      const effectiveSlug = hasExplicitTenantConstraint ? userTenantSlug : undefined;
+      if (!isPathAllowedForRole(pathname, userRole, effectiveSlug)) {
+        const redirectUrl = request.nextUrl.clone();
+        redirectUrl.pathname = resolvePortalRouteForRole(userRole, userTenantSlug || 'al-maher');
+        return applySecurityHeaders(NextResponse.redirect(redirectUrl), pathname);
       }
     }
 
@@ -181,21 +143,21 @@ export async function middleware(request: NextRequest) {
       'x-tenant-slug',
       pathname.startsWith('/center/') ? pathname.split('/').filter(Boolean)[1] || userTenantSlug : userTenantSlug
     );
-    return NextResponse.next({ request: { headers: requestHeaders } });
+    return applySecurityHeaders(NextResponse.next({ request: { headers: requestHeaders } }), pathname);
   }
 
   // Production / Staging: NEVER trust client-editable yc_role / yc_tenant / yc_user_id cookies.
   // Verify cryptographic Firebase ID token from HttpOnly yc_token cookie or Bearer header.
-  const isOwnerRoute = pathname.startsWith('/owner');
+  const isOwnerRoute = pathname === '/owner' || pathname.startsWith('/owner/');
   const isCenterRoute = pathname.startsWith('/center/');
-  const isTeacherRoute = pathname.startsWith('/teacher/');
+  const isTeacherRoute = pathname === '/teacher' || pathname.startsWith('/teacher/');
   const isPublicPortal =
     pathname.includes('/exams/run') ||
     pathname.includes('/exams/runner') ||
     pathname.includes('/exams/printable');
 
   if (!isOwnerRoute && !isTeacherRoute && (!isCenterRoute || isPublicPortal)) {
-    return NextResponse.next({ request: { headers: requestHeaders } });
+    return applySecurityHeaders(NextResponse.next({ request: { headers: requestHeaders } }), pathname);
   }
 
   const rawToken =
@@ -207,19 +169,22 @@ export async function middleware(request: NextRequest) {
 
   if (!rawToken) {
     if (pathname.startsWith('/api/')) {
-      return new NextResponse(
-        JSON.stringify({
-          error: 'UNAUTHORIZED',
-          status: 401,
-          message: 'يلزم تسجيل الدخول للمتابعة',
-        }),
-        { status: 401, headers: { 'content-type': 'application/json' } }
+      return applySecurityHeaders(
+        new NextResponse(
+          JSON.stringify({
+            error: 'UNAUTHORIZED',
+            status: 401,
+            message: 'يلزم تسجيل الدخول للمتابعة',
+          }),
+          { status: 401, headers: { 'content-type': 'application/json' } }
+        ),
+        pathname
       );
     }
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = '/login';
     loginUrl.searchParams.set('redirect', fullRedirectTarget);
-    return NextResponse.redirect(loginUrl);
+    return applySecurityHeaders(NextResponse.redirect(loginUrl), pathname);
   }
 
   try {
@@ -230,23 +195,28 @@ export async function middleware(request: NextRequest) {
     const cached = readMiddlewareAuthCache(cacheKey);
 
     if (cached && cached.uid === verified.uid) {
-      if (isOwnerRoute && cached.verifiedRole !== 'PLATFORM_OWNER') {
-        // Fall through to full check for redirect target slug
-      } else if (!isRoleAllowedForPath(pathname, cached.verifiedRole)) {
-        // Fall through to RBAC handler
-      } else if (requestedCenterSlug && !cached.requestedTenantValid && cached.verifiedRole !== 'PLATFORM_OWNER') {
-        return new NextResponse(
-          JSON.stringify({
-            error: 'FORBIDDEN',
-            status: 403,
-            message: 'Cross-tenant access rejected: غير مصرح لك بالدخول إلى بيانات هذا السنتر',
-          }),
-          { status: 403, headers: { 'content-type': 'application/json' } }
+      if (requestedCenterSlug && !cached.requestedTenantValid && cached.verifiedRole !== 'PLATFORM_OWNER') {
+        return applySecurityHeaders(
+          new NextResponse(
+            JSON.stringify({
+              error: 'FORBIDDEN',
+              status: 403,
+              message: 'Cross-tenant access rejected: غير مصرح لك بالدخول إلى بيانات هذا السنتر',
+            }),
+            { status: 403, headers: { 'content-type': 'application/json' } }
+          ),
+          pathname
         );
+      }
+      if (
+        (isOwnerRoute && cached.verifiedRole !== 'PLATFORM_OWNER') ||
+        (!pathname.startsWith('/api/') && !isPathAllowedForRole(pathname, cached.verifiedRole))
+      ) {
+        // Fall through to full check for redirect target slug
       } else {
         requestHeaders.set('x-user-id', cached.uid);
         requestHeaders.set('x-user-role', cached.verifiedRole);
-        return NextResponse.next({ request: { headers: requestHeaders } });
+        return applySecurityHeaders(NextResponse.next({ request: { headers: requestHeaders } }), pathname);
       }
     }
 
@@ -267,67 +237,53 @@ export async function middleware(request: NextRequest) {
 
     if (!verifiedRole) {
       if (pathname.startsWith('/api/')) {
-        return new NextResponse(
-          JSON.stringify({
-            error: 'UNAUTHORIZED',
-            status: 401,
-            message: 'تعذّر التحقق من صلاحيات الحساب النشط',
-          }),
-          { status: 401, headers: { 'content-type': 'application/json' } }
+        return applySecurityHeaders(
+          new NextResponse(
+            JSON.stringify({
+              error: 'UNAUTHORIZED',
+              status: 401,
+              message: 'تعذّر التحقق من صلاحيات الحساب النشط',
+            }),
+            { status: 401, headers: { 'content-type': 'application/json' } }
+          ),
+          pathname
         );
       }
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = '/login';
       loginUrl.searchParams.set('redirect', fullRedirectTarget);
-      return NextResponse.redirect(loginUrl);
+      return applySecurityHeaders(NextResponse.redirect(loginUrl), pathname);
     }
 
-    if (isOwnerRoute && verifiedRole !== 'PLATFORM_OWNER') {
-      const dal = getDataProvider(rawToken);
-      const memberTenant = membership?.tenantId ? await dal.getTenantById(membership.tenantId).catch(() => null) : null;
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = memberTenant?.slug ? `/center/${memberTenant.slug}` : '/login';
-      return NextResponse.redirect(redirectUrl);
-    }
-
-    if (!isRoleAllowedForPath(pathname, verifiedRole)) {
-      if (pathname.startsWith('/api/')) {
-        return new NextResponse(
-          JSON.stringify({
-            error: 'FORBIDDEN',
-            status: 403,
-            message: 'غير مصرح لك بالوصول إلى هذا المورد',
-          }),
-          { status: 403, headers: { 'content-type': 'application/json' } }
-        );
-      }
-      const dal = getDataProvider(rawToken);
-      const memberTenant = membership?.tenantId ? await dal.getTenantById(membership.tenantId).catch(() => null) : null;
-      const slug = memberTenant?.slug || 'al-maher';
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = verifiedRole === 'STUDENT'
-        ? `/center/${slug}/student-portal`
-        : verifiedRole === 'TEACHER'
-        ? `/teacher/${slug}`
-        : `/center/${slug}`;
-      return NextResponse.redirect(redirectUrl);
-    }
-
+    // 1. Cross-tenant boundary check BEFORE role-portal redirect
     let requestedTenantValid = true;
     if ((isCenterRoute || isTeacherRoute) && !isPublicPortal && !isOwner && requestedCenterSlug) {
       const dal = getDataProvider(rawToken);
       const requestedTenant = await dal.getTenantBySlug(requestedCenterSlug).catch(() => null);
       if (!requestedTenant || membership?.tenantId !== requestedTenant.id) {
         requestedTenantValid = false;
-        return new NextResponse(
-          JSON.stringify({
-            error: 'FORBIDDEN',
-            status: 403,
-            message: 'Cross-tenant access rejected: غير مصرح لك بالدخول إلى بيانات هذا السنتر',
-          }),
-          { status: 403, headers: { 'content-type': 'application/json' } }
+        return applySecurityHeaders(
+          new NextResponse(
+            JSON.stringify({
+              error: 'FORBIDDEN',
+              status: 403,
+              message: 'Cross-tenant access rejected: غير مصرح لك بالدخول إلى بيانات هذا السنتر',
+            }),
+            { status: 403, headers: { 'content-type': 'application/json' } }
+          ),
+          pathname
         );
       }
+    }
+
+    // 2. Page-route RBAC check (non-/api/ only)
+    if (!pathname.startsWith('/api/') && !isPathAllowedForRole(pathname, verifiedRole)) {
+      const dal = getDataProvider(rawToken);
+      const memberTenant = membership?.tenantId ? await dal.getTenantById(membership.tenantId).catch(() => null) : null;
+      const slug = memberTenant?.slug || '';
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = resolvePortalRouteForRole(verifiedRole, slug);
+      return applySecurityHeaders(NextResponse.redirect(redirectUrl), pathname);
     }
 
     const tokenExpSec =
@@ -342,7 +298,7 @@ export async function middleware(request: NextRequest) {
 
     requestHeaders.set('x-user-id', verified.uid);
     requestHeaders.set('x-user-role', verifiedRole);
-    return NextResponse.next({ request: { headers: requestHeaders } });
+    return applySecurityHeaders(NextResponse.next({ request: { headers: requestHeaders } }), pathname);
   } catch (err) {
     if (
       err instanceof FirebaseAuthError &&
@@ -356,28 +312,43 @@ export async function middleware(request: NextRequest) {
         refreshUrl.pathname = '/auth/refresh';
         refreshUrl.search = '';
         refreshUrl.searchParams.set('next', fullRedirectTarget);
-        return NextResponse.redirect(refreshUrl);
+        return applySecurityHeaders(NextResponse.redirect(refreshUrl), pathname);
       } catch {
         // Fall back to login if expired beyond grace window or signature invalid
       }
     }
     if (pathname.startsWith('/api/')) {
-      return new NextResponse(
-        JSON.stringify({
-          error: err instanceof FirebaseAuthError ? err.code : 'UNAUTHORIZED',
-          status: 401,
-          message: err instanceof Error ? err.message : 'انتهت صلاحية الجلسة',
-        }),
-        { status: 401, headers: { 'content-type': 'application/json' } }
+      return applySecurityHeaders(
+        new NextResponse(
+          JSON.stringify({
+            error: err instanceof FirebaseAuthError ? err.code : 'UNAUTHORIZED',
+            status: 401,
+            message: err instanceof Error ? err.message : 'انتهت صلاحية الجلسة',
+          }),
+          { status: 401, headers: { 'content-type': 'application/json' } }
+        ),
+        pathname
       );
     }
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = '/login';
     loginUrl.searchParams.set('redirect', fullRedirectTarget);
-    return NextResponse.redirect(loginUrl);
+    return applySecurityHeaders(NextResponse.redirect(loginUrl), pathname);
   }
 }
 
 export const config = {
-  matcher: ['/owner/:path*', '/center/:path*', '/teacher/:path*', '/api/:path*'],
+  matcher: [
+    '/',
+    '/login',
+    '/login/:path*',
+    '/auth/refresh',
+    '/motion-lab',
+    '/owner',
+    '/owner/:path*',
+    '/center/:path*',
+    '/teacher',
+    '/teacher/:path*',
+    '/api/:path*',
+  ],
 };
