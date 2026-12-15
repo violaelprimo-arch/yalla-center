@@ -10,11 +10,28 @@ import { emptyTeacherInput, type TeacherInput } from '@/lib/teachers/profile';
 import { FirestoreRestClient } from '@/lib/firebase/firestore-rest';
 import { FirestoreDataProvider } from '@/lib/dal/firestore-provider';
 import { resolveUsernameCandidateEmails } from '@/lib/auth/username-resolution';
+import * as usernameDirectory from '@/lib/auth/username-resolution';
 import * as dalFactory from '@/lib/dal/factory';
 
 describe('Firebase Auth, Clean Data & Empty States Integration', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('does not blame the password when the username directory fails and the fallback is rejected', async () => {
+    vi.spyOn(dalFactory, 'getDataProvider').mockReturnValue(new MockDataProvider({ empty: true }));
+    vi.spyOn(usernameDirectory, 'lookupSystemUsernameRecord').mockRejectedValue(new Error('directory unavailable'));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: { message: 'INVALID_LOGIN_CREDENTIALS' } }, { status: 400 })));
+    try {
+      const response = await loginHandler(new NextRequest('http://localhost:3000/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: 'owner', password: 'fixture-only' }),
+      }));
+      expect(response.status).toBe(503);
+      expect((await response.json()).error).toContain('البريد الإلكتروني المسجل');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each([
@@ -89,6 +106,7 @@ describe('Firebase Auth, Clean Data & Empty States Integration', () => {
 
   describe('TASK 3 & TASK 5 — Secure Login & Username Identity Toolkit Integration', () => {
     it('rejects invalid credentials with user-friendly Arabic error message', async () => {
+      vi.spyOn(usernameDirectory, 'lookupSystemUsernameRecord').mockResolvedValue({email: 'wrong_user@example.invalid'});
       // Mock fetch to Identity Toolkit returning INVALID_LOGIN_CREDENTIALS
       const originalFetch = global.fetch;
       global.fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -107,7 +125,7 @@ describe('Firebase Auth, Clean Data & Empty States Integration', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          identifier: 'wrong_user@example.invalid',
+          identifier: 'wrong_user',
           password: 'wrong_password',
         }),
       });
