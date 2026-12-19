@@ -1,0 +1,34 @@
+name: Platform verification without deployment
+on:
+  push:
+    branches: [qa/platform-build-20261219]
+permissions:
+  contents: read
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+  CI: 'true'
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        command: ['npm run lint', 'npm run build:cloudflare', 'npm run build', 'npm test -- --maxWorkers=2 --minWorkers=1', 'npx tsc --noEmit --incremental false']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: ${{ matrix.command }}
+      - if: matrix.command == 'npm run build'
+        run: |
+          npm start -- --hostname 127.0.0.1 > /tmp/next.log 2>&1 &
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:3000/
+          for path in / /login /favicon.ico /brand/yalla-center-icon.png; do
+            curl -fsSL --max-time 15 -o /dev/null -w "$path %{http_code} %{content_type}\n" "http://127.0.0.1:3000$path"
+          done
