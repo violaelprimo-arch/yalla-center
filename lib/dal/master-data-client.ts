@@ -114,6 +114,7 @@ export function useMasterDataCatalog(tenant: Tenant, demoAdmin: boolean) {
   const accountId = auth.user?.uid ?? token ?? (demo ? 'demo' : null);
   const tenantId = tenant.id;
   const key = masterDataStorageKey(tenantId);
+  const revisionKey = key + ':cloud-revision';
   const [state, setState] = useState<{
     tenantId: string;
     accountId: string | null;
@@ -158,15 +159,15 @@ export function useMasterDataCatalog(tenant: Tenant, demoAdmin: boolean) {
       }
     }
     const sync = (event: StorageEvent) => {
-      if (event.key === key || event.key === null) void load();
+      if (demo ? event.key === key || event.key === null : event.key === revisionKey) void load();
     };
     void load();
-    if (demo) window.addEventListener('storage', sync);
+    window.addEventListener('storage', sync);
     return () => {
       controller.abort();
-      if (demo) window.removeEventListener('storage', sync);
+      window.removeEventListener('storage', sync);
     };
-  }, [auth.loading, demo, key, tenant, tenantId, accountId, token, refreshCount]);
+  }, [auth.loading, demo, key, revisionKey, tenant, tenantId, accountId, token, refreshCount]);
 
   const current =
     state?.tenantId === tenantId && state.accountId === accountId && (demo || token || state?.error)
@@ -192,6 +193,14 @@ export function useMasterDataCatalog(tenant: Tenant, demoAdmin: boolean) {
       }
       revision.current += 1;
       setState({ tenantId, accountId, data, canEdit: true });
+      if (activeToken) {
+        // Notify sibling tabs only after a successful write. Each tab reads with its own credentials.
+        try {
+          window.localStorage.setItem(revisionKey, String(Date.now()) + '-' + Math.random().toString(36).slice(2));
+        } catch {
+          // Private browsing can disable storage. The current tab already has the server result.
+        }
+      }
       setLastSavedAt(new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }));
     } finally {
       setSaving(false);

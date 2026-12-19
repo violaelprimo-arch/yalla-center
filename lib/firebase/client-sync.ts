@@ -12,14 +12,16 @@ import type {
 } from '@/lib/dal/types';
 import type { ImportPayload, ImportResult } from './import-service';
 import type { StaffMembershipRecord } from './server';
+import { authorizedFetch, emitCenterDataSync } from './client';
 
 async function requestApi<T>(
   url: string,
   token: string,
   options: { method?: string; body?: unknown } = {}
 ): Promise<T> {
-  const res = await fetch(url, {
-    method: options.method || 'GET',
+  const method = options.method || 'GET';
+  const res = await authorizedFetch(url, {
+    method,
     headers: {
       Authorization: `Bearer ${token}`,
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
@@ -37,6 +39,10 @@ async function requestApi<T>(
 
   if (!res.ok || !data?.success) {
     throw new Error(data?.error || data?.message || `HTTP ${res.status}`);
+  }
+
+  if (method !== 'GET') {
+    emitCenterDataSync('operations_updated');
   }
 
   return (data.data !== undefined ? data.data : (data as unknown as T));

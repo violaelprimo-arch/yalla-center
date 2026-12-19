@@ -613,6 +613,8 @@ export class FirestoreDataProvider implements IDataProvider {
       seatNumber: input.seatNumber,
       guardianName: input.guardianName,
       guardianPhone: input.guardianPhone,
+      guardianEmail: input.guardianEmail?.trim().toLowerCase(),
+      email: input.email?.trim().toLowerCase(),
       avatarUrl: input.avatarUrl,
       studentCode: input.studentCode?.trim() || `STD-${Math.floor(10000 + Math.random() * 90000)}`,
       balanceDue: 0,
@@ -1171,8 +1173,16 @@ export class FirestoreDataProvider implements IDataProvider {
       (g) => g.teacherId === params.teacherId || historicalGroups.has(g.id)
     );
 
-    const attendanceLists = await Promise.all(monthSessions.map((s) => this.getSessionAttendance(s.id)));
-    const monthAttendance = attendanceLists.flat();
+    const monthSessionIds = new Set(monthSessions.map((s) => s.id));
+    const allTenantAttendance =
+      monthSessionIds.size > 0
+        ? await (await this.getClient(true))
+            .queryCollection<Attendance>(COLLECTIONS.attendance, [
+              { fieldPath: 'tenantId', op: 'EQUAL', value: params.tenantId },
+            ])
+            .then((rows) => rows.map((r) => r.data))
+        : [];
+    const monthAttendance = allTenantAttendance.filter((rec) => monthSessionIds.has(rec.sessionId));
 
     const roomNames = new Map(classrooms.map((room) => [room.id, room.nameAr]));
     const sessionDetails = (session: Session) => ({

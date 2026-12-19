@@ -1,3 +1,5 @@
+import { studentAudience } from '@/lib/videos/student-audience';
+import { getVideoById } from '@/lib/firebase/video-service';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDataProvider } from '@/lib/dal/factory';
 import {
@@ -30,13 +32,17 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (!tenant?.isActive) return reply({ error: 'السنتر غير متاح' }, 404);
 
     const authHeader = resolveRequestAuthorization(req);
-    const { store, uid, email } = await authorizeVideoUser(authHeader, tenant.id);
+    const { store, uid, email, role } = await authorizeVideoUser(authHeader, tenant.id);
 
     const body = await req.json().catch(() => null);
     if (!body || !body.videoId || !body.sessionToken) {
       return reply({ error: 'بيانات الجلسة غير مكتملة' }, 400);
     }
 
+    if (role !== 'STUDENT') return reply({ error: 'يلزم حساب طالب' }, 403);
+    const allowed = await studentAudience(authHeader, tenant.id, uid, email);
+    const video = await getVideoById(store, tenant.id, body.videoId);
+    if (!video || !allowed(video)) return reply({ error: 'الفيديو غير متاح لهذا الطالب' }, 403);
     const studentName = body.studentName || email || 'طالب';
     const watchedSeconds = Math.max(0, Number(body.watchedSeconds) || 0);
     const totalDurationSeconds = Math.max(0, Number(body.totalDurationSeconds) || 0);

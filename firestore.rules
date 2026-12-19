@@ -121,11 +121,22 @@ rules_version = '2';
 // Collection: teacher_profiles
 // Document ID: {profileId}
 // Fields:
-//   - id: string (required)
+//   - id: string (required, immutable)
 //   - tenantId: string (required, immutable)
-//   - fullName: string (required)
-//   - active: bool (optional)
-//   - uid: string (optional)
+//   - uid: string (optional, immutable for teachers)
+//   - fullName: string (required, 2..120 chars on self-update)
+//   - phone: string (optional/required, max 32 chars)
+//   - phone2: string/null (optional, max 32 chars)
+//   - email: string/null (optional, max 160 chars)
+//   - bio: string/null (optional, max 1000 chars)
+//   - stages: list (optional, max 30 items)
+//   - subjectIds: list (optional, max 100 items)
+//   - specialties: list (optional, max 50 items)
+//   - avatarUrl: string/null (optional, max 2048 chars)
+//   - avatarData: string/null (optional, max 90000 chars)
+//   - permissions, tabs, contracts, active, login: admin-only immutable fields for teachers
+//   - updatedAt: string/timestamp (optional)
+//   - version: int (optional, non-decreasing on self-update)
 //
 // Collection: teacher_login_keys
 // Document ID: {keyId}
@@ -427,6 +438,24 @@ rules_version = '2';
 //   - recordedAt, startedAt, endedAt: string/timestamp (optional)
 //   - createdAt, updatedAt: string/timestamp (optional)
 //
+// Collection: teacher_extra_sessions
+// Document ID: {requestId}
+// Fields:
+//   - id: string (optional, 1..128 chars, immutable)
+//   - tenantId: string (required, 1..128 chars, immutable)
+//   - teacherId: string (required, 1..128 chars, immutable)
+//   - teacherName: string/null (optional, max 200 chars)
+//   - groupId: string (required, 1..128 chars)
+//   - groupName: string/null (optional, max 200 chars)
+//   - date, time, startTime, endTime: string (optional, max 32 chars)
+//   - note, reason, reviewNote: string/null (optional, max 1000 chars)
+//   - status: string (optional, pending/approved/rejected/cancelled; teachers can only create pending or omitted)
+//   - requestType, type: string (optional, max 64 chars)
+//   - sessionId, classroomId, branchId, reviewedBy, reviewedByUid: string/null (optional, max 128 chars)
+//   - classroomName: string/null (optional, max 200 chars)
+//   - createdAt: string/timestamp (optional, immutable)
+//   - updatedAt, reviewedAt: string/timestamp (optional)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -444,8 +473,12 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/staff_memberships/$(request.auth.uid));
     }
 
+    function staffMembership() {
+      return get(/databases/$(database)/documents/staff_memberships/$(request.auth.uid));
+    }
+
     function staffDoc() {
-      return get(/databases/$(database)/documents/staff_memberships/$(request.auth.uid)).data;
+      return staffMembership().data;
     }
 
     function isActiveStaff() {
@@ -488,7 +521,7 @@ service cloud.firestore {
 
     function matchesTeacher(teacherId) {
       return staffRole() != 'TEACHER' ||
-        staffDoc().teacherId == teacherId ||
+        ('teacherId' in staffDoc() && staffDoc().teacherId == teacherId) ||
         request.auth.uid == teacherId;
     }
 
@@ -589,6 +622,113 @@ service cloud.firestore {
         (!('photoUrl' in request.resource.data) || request.resource.data.photoUrl == null || (request.resource.data.photoUrl is string && request.resource.data.photoUrl.size() <= 2048)) &&
         (!('avatar_url' in request.resource.data) || request.resource.data.avatar_url == null || (request.resource.data.avatar_url is string && request.resource.data.avatar_url.size() <= 2048)) &&
         (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is string || request.resource.data.updatedAt is timestamp);
+    }
+
+    function isTeacherProfileOwner(docData) {
+      return isActiveStaff() &&
+        staffRole() == 'TEACHER' &&
+        matchesTenant(docData.tenantId) && (
+          ('teacherId' in staffMembership().data &&
+            staffMembership().data.teacherId is string &&
+            staffMembership().data.teacherId.size() > 0 &&
+            'id' in docData &&
+            docData.id == staffMembership().data.teacherId) ||
+          ('uid' in docData &&
+            docData.uid is string &&
+            docData.uid == request.auth.uid)
+        );
+    }
+
+    function isValidTeacherSelfProfileUpdate() {
+      let allowedKeys = [
+        'fullName',
+        'phone',
+        'phone2',
+        'email',
+        'bio',
+        'stages',
+        'subjectIds',
+        'specialties',
+        'avatarData',
+        'avatarUrl',
+        'updatedAt',
+        'version'
+      ];
+      let data = request.resource.data;
+      let prev = resource.data;
+      return data.diff(prev).affectedKeys().hasOnly(allowedKeys) &&
+        data.tenantId == prev.tenantId &&
+        (!('id' in prev) || ('id' in data && data.id == prev.id)) &&
+        (!('uid' in prev) || ('uid' in data && data.uid == prev.uid)) &&
+        (!('permissions' in prev) || ('permissions' in data && data.permissions == prev.permissions)) &&
+        (!('tabs' in prev) || ('tabs' in data && data.tabs == prev.tabs)) &&
+        (!('contracts' in prev) || ('contracts' in data && data.contracts == prev.contracts)) &&
+        (!('active' in prev) || ('active' in data && data.active == prev.active)) &&
+        (!('login' in prev) || ('login' in data && data.login == prev.login)) &&
+        'fullName' in data &&
+        data.fullName is string &&
+        data.fullName.size() >= 2 &&
+        data.fullName.size() <= 120 &&
+        ((!('phone' in prev) && !('phone' in data)) ||
+          ('phone' in data && data.phone is string && data.phone.size() <= 32)) &&
+        (!('phone2' in data) || data.phone2 == null || (data.phone2 is string && data.phone2.size() <= 32)) &&
+        (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160)) &&
+        (!('bio' in data) || data.bio == null || (data.bio is string && data.bio.size() <= 1000)) &&
+        (!('stages' in data) || (data.stages is list && data.stages.size() <= 30)) &&
+        (!('subjectIds' in data) || (data.subjectIds is list && data.subjectIds.size() <= 100)) &&
+        (!('specialties' in data) || (data.specialties is list && data.specialties.size() <= 50)) &&
+        (!('avatarUrl' in data) || data.avatarUrl == null || (data.avatarUrl is string && data.avatarUrl.size() <= 2048)) &&
+        (!('avatarData' in data) || data.avatarData == null || (data.avatarData is string && data.avatarData.size() <= 90000)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64) || data.updatedAt is timestamp) &&
+        (!('version' in prev)
+          ? (!('version' in data) || (data.version is int && data.version >= 0))
+          : ('version' in data && data.version is int && data.version >= prev.version));
+    }
+
+    function isTeacherRecordOwner(tenantId, teacherId) {
+      return isActiveStaff() &&
+        staffRole() == 'TEACHER' &&
+        matchesTenant(tenantId) && (
+          ('teacherId' in staffMembership().data &&
+            staffMembership().data.teacherId is string &&
+            staffMembership().data.teacherId.size() > 0 &&
+            teacherId == staffMembership().data.teacherId) ||
+          (!('teacherId' in staffMembership().data) &&
+            teacherId == request.auth.uid)
+        );
+    }
+
+    function isValidTeacherExtraSession(data) {
+      return data.keys().size() <= 30 &&
+        isValidTenantId(data.tenantId) &&
+        data.teacherId is string &&
+        data.teacherId.size() > 0 &&
+        data.teacherId.size() <= 128 &&
+        data.groupId is string &&
+        data.groupId.size() > 0 &&
+        data.groupId.size() <= 128 &&
+        (!('id' in data) || (data.id is string && data.id.size() > 0 && data.id.size() <= 128)) &&
+        (!('teacherName' in data) || data.teacherName == null || (data.teacherName is string && data.teacherName.size() <= 200)) &&
+        (!('groupName' in data) || data.groupName == null || (data.groupName is string && data.groupName.size() <= 200)) &&
+        (!('date' in data) || (data.date is string && data.date.size() <= 32)) &&
+        (!('time' in data) || (data.time is string && data.time.size() <= 32)) &&
+        (!('startTime' in data) || (data.startTime is string && data.startTime.size() <= 32)) &&
+        (!('endTime' in data) || (data.endTime is string && data.endTime.size() <= 32)) &&
+        (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 1000)) &&
+        (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 1000)) &&
+        (!('status' in data) || (data.status is string && data.status in ['pending', 'approved', 'rejected', 'cancelled'])) &&
+        (!('requestType' in data) || (data.requestType is string && data.requestType.size() <= 64)) &&
+        (!('type' in data) || (data.type is string && data.type.size() <= 64)) &&
+        (!('sessionId' in data) || data.sessionId == null || (data.sessionId is string && data.sessionId.size() <= 128)) &&
+        (!('classroomId' in data) || data.classroomId == null || (data.classroomId is string && data.classroomId.size() <= 128)) &&
+        (!('classroomName' in data) || data.classroomName == null || (data.classroomName is string && data.classroomName.size() <= 200)) &&
+        (!('branchId' in data) || data.branchId == null || (data.branchId is string && data.branchId.size() <= 128)) &&
+        (!('reviewNote' in data) || data.reviewNote == null || (data.reviewNote is string && data.reviewNote.size() <= 1000)) &&
+        (!('reviewedBy' in data) || data.reviewedBy == null || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+        (!('reviewedByUid' in data) || data.reviewedByUid == null || (data.reviewedByUid is string && data.reviewedByUid.size() <= 128)) &&
+        (!('reviewedAt' in data) || data.reviewedAt == null || (data.reviewedAt is string && data.reviewedAt.size() <= 64) || data.reviewedAt is timestamp) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64) || data.updatedAt is timestamp);
     }
 
     function isValidUserDoc(data) {
@@ -1287,8 +1427,14 @@ service cloud.firestore {
       allow create: if (isPlatformOwner() || isCenterAdmin(request.resource.data.tenantId)) &&
         isValidTenantId(request.resource.data.tenantId) &&
         request.resource.data.fullName is string;
-      allow update: if (isPlatformOwner() || isCenterAdmin(resource.data.tenantId)) &&
-        request.resource.data.tenantId == resource.data.tenantId;
+      allow update: if (
+        (isPlatformOwner() || isCenterAdmin(resource.data.tenantId)) &&
+        request.resource.data.tenantId == resource.data.tenantId
+      ) || (
+        isTeacherProfileOwner(resource.data) &&
+        (!('active' in resource.data) || resource.data.active == true) &&
+        isValidTeacherSelfProfileUpdate()
+      );
       allow delete: if isPlatformOwner() || isCenterAdmin(resource.data.tenantId);
     }
 
@@ -1475,8 +1621,33 @@ service cloud.firestore {
       allow read: if isStaffMember(resource.data.tenantId);
       allow create: if isStaffMember(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
-        isSessionAllowedRole();
-      allow update: if isCenterAdmin(resource.data.tenantId) && request.resource.data.tenantId == resource.data.tenantId;
+        isSessionAllowedRole() &&
+        isValidTeacherExtraSession(request.resource.data) && (
+          isCenterAdmin(request.resource.data.tenantId) || (
+            isActiveStaff() &&
+            matchesTenant(request.resource.data.tenantId) && (
+              staffRole() == 'BRANCH_MANAGER' ||
+              (staffRole() == 'RECEPTIONIST' &&
+                (!('status' in request.resource.data) || request.resource.data.status == 'pending')) ||
+              (staffRole() == 'TEACHER' &&
+                matchesTeacher(request.resource.data.teacherId) &&
+                (!('status' in request.resource.data) || request.resource.data.status == 'pending'))
+            )
+          )
+        );
+      allow update: if (
+          isCenterAdmin(resource.data.tenantId) || (
+            isActiveStaff() &&
+            matchesTenant(resource.data.tenantId) &&
+            staffRole() == 'BRANCH_MANAGER' &&
+            (!('branchId' in resource.data) || resource.data.branchId == null || matchesBranch(resource.data.branchId))
+          )
+        ) &&
+        request.resource.data.tenantId == resource.data.tenantId &&
+        request.resource.data.teacherId == resource.data.teacherId &&
+        (!('id' in resource.data) || ('id' in request.resource.data && request.resource.data.id == resource.data.id)) &&
+        (!('createdAt' in resource.data) || ('createdAt' in request.resource.data && request.resource.data.createdAt == resource.data.createdAt)) &&
+        isValidTeacherExtraSession(request.resource.data);
       allow delete: if isCenterAdmin(resource.data.tenantId);
     }
 
@@ -1575,10 +1746,8 @@ service cloud.firestore {
     // 24. Teacher contractual compensation rates (peer financial privacy enforced)
     match /teacher_rates/{rateId} {
       allow read: if isTeacherFinanceManager(resource.data.tenantId) || (
-        isActiveStaff() &&
-        matchesTenant(resource.data.tenantId) &&
-        staffRole() == 'TEACHER' &&
-        matchesTeacher(resource.data.teacherId)
+        'teacherId' in resource.data &&
+        isTeacherRecordOwner(resource.data.tenantId, resource.data.teacherId)
       );
       allow create: if isTeacherFinanceManager(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
@@ -1594,10 +1763,8 @@ service cloud.firestore {
     // 25. Teacher monthly payroll ledgers (peer financial privacy enforced)
     match /teacher_payroll/{payrollId} {
       allow read: if isTeacherFinanceManager(resource.data.tenantId) || (
-        isActiveStaff() &&
-        matchesTenant(resource.data.tenantId) &&
-        staffRole() == 'TEACHER' &&
-        matchesTeacher(resource.data.teacherId)
+        'teacherId' in resource.data &&
+        isTeacherRecordOwner(resource.data.tenantId, resource.data.teacherId)
       );
       allow create: if isTeacherFinanceManager(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&
@@ -1614,10 +1781,8 @@ service cloud.firestore {
     // 26. Teacher salary advances
     match /teacher_advances/{advanceId} {
       allow read: if isTeacherFinanceManager(resource.data.tenantId) || (
-        isActiveStaff() &&
-        matchesTenant(resource.data.tenantId) &&
-        staffRole() == 'TEACHER' &&
-        matchesTeacher(resource.data.teacherId)
+        'teacherId' in resource.data &&
+        isTeacherRecordOwner(resource.data.tenantId, resource.data.teacherId)
       );
       allow create: if isTeacherFinanceManager(request.resource.data.tenantId) &&
         isValidTenantId(request.resource.data.tenantId) &&

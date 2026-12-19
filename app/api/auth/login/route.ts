@@ -80,6 +80,7 @@ export async function POST(req: NextRequest) {
     let idToken: string;
     let rawClaims: Record<string, unknown> | undefined;
     let mappedTenantSlug: string | null = null;
+    let enteredUsername: string | null = null;
 
     if (googleIdToken && typeof googleIdToken === 'string') {
       // Exchange verified Google Sign-In ID token for server session cookie
@@ -111,14 +112,26 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      if (!trimmedIdentifier.includes('@')) {
+        enteredUsername = trimmedIdentifier.toLowerCase();
+      }
+      let directoryUnavailable = false;
       const resolved = await resolveUsernameCandidateEmails({
         identifier: trimmedIdentifier,
         tenants: allTenants,
-        lookupSystemUsername: lookupSystemUsernameRecord,
+        lookupSystemUsername: async username => {
+          try {
+            return await lookupSystemUsernameRecord(username);
+          } catch {
+            directoryUnavailable = true;
+            return null;
+          }
+        },
       });
       mappedTenantSlug = resolved.mappedTenantSlug;
 
       if (resolved.candidates.length === 0) {
+        if (directoryUnavailable) return reply({ error: 'تعذّر التحقق من اسم المستخدم. جرّب البريد الإلكتروني المسجل أو أعد المحاولة لاحقًا.' }, 503);
         return reply({ error: 'تعذّر تحديد المركز لهذا الحساب. سجّل الدخول بالبريد الإلكتروني.' }, 400);
       }
 
@@ -130,6 +143,7 @@ export async function POST(req: NextRequest) {
       const signInWithEmail = async (loginTargetEmail: string) => {
         const authUrl = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`;
         const authRes = await fetch(authUrl, {
+          signal: AbortSignal.timeout(12000),
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -138,6 +152,7 @@ export async function POST(req: NextRequest) {
             returnSecureToken: true,
           }),
         });
+        if (authRes.status >= 500) throw new Error('Authentication provider unavailable');
         const authData = (await authRes.json()) as {
           idToken?: string;
           localId?: string;
@@ -169,17 +184,27 @@ export async function POST(req: NextRequest) {
         const errCode = authData.error?.message || '';
         if (
           errCode.includes('TOO_MANY_ATTEMPTS') ||
-          (!errCode.includes('INVALID_LOGIN_CREDENTIALS') && !errCode.includes('EMAIL_NOT_FOUND'))
+          (!errCode.includes('INVALID_LOGIN_CREDENTIALS') && !errCode.includes('EMAIL_NOT_FOUND') && !errCode.includes('INVALID_PASSWORD'))
         ) {
           break;
         }
       }
 
       if (!authRes.ok || !authData.idToken || !authData.localId) {
-        const rawCode = authData.error?.message || 'INVALID_LOGIN_CREDENTIALS';
-        const arabicMessage = getArabicAuthErrorMessage(rawCode, 'اسم المستخدم أو كلمة المرور غير صحيحة');
-        const httpStatus = rawCode.includes('TOO_MANY_ATTEMPTS') ? 429 : 401;
-        return reply({ error: arabicMessage }, httpStatus);
+        const rawCode = (authData.error?.message || '').split(':')[0].trim();
+        if (authRes.status === 429 || rawCode.includes('TOO_MANY_ATTEMPTS')) {
+          return reply({ error: 'محاولات كثيرة. انتظر قليلًا قبل إعادة المحاولة.' }, 429);
+        }
+        if (rawCode === 'USER_DISABLED') {
+          return reply({ error: getArabicAuthErrorMessage(rawCode, 'الحساب معطل') }, 403);
+        }
+        if (!['INVALID_LOGIN_CREDENTIALS', 'INVALID_PASSWORD', 'EMAIL_NOT_FOUND', 'INVALID_EMAIL'].includes(rawCode)) {
+          return reply({ error: 'خدمة تسجيل الدخول غير متاحة حاليًا. حاول لاحقًا أو تواصل مع الدعم.' }, 503);
+        }
+        if (directoryUnavailable) {
+          return reply({ error: 'تعذّر التحقق من اسم المستخدم. جرّب البريد الإلكتروني المسجل أو أعد المحاولة لاحقًا.' }, 503);
+        }
+        return reply({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' }, 401);
       }
 
       clearRateLimit(rateLimitKey);
@@ -194,8 +219,9 @@ export async function POST(req: NextRequest) {
 
     // Read verified staff membership strictly from Firestore (NEVER auto-provision or trust email prefix!)
     let membership: StaffMembershipRecord | null = null;
+    let store: Awaited<ReturnType<typeof createServerFirestoreStore>> | null = null;
     try {
-      const store = await createServerFirestoreStore({ callerIdToken: idToken, requireServiceAccount: false });
+      store = await createServerFirestoreStore({ callerIdToken: idToken, requireServiceAccount: false });
       const doc = await store.getDocument<StaffMembershipRecord>(`staff_memberships/${uid}`);
       if (doc.exists && doc.data?.isActive) {
         membership = doc.data;
@@ -223,6 +249,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Enforce retired-username invalidation when logging in with a bare username
+    if (enteredUsername && store) {
+      const activeStore = store;
+      const [userDoc, teacherDoc] = await Promise.all([
+        activeStore.getDocument<{ username?: string }>(`users/${uid}`).catch(() => ({ exists: false as const })),
+        membership?.tenantId && membership?.teacherId
+          ? activeStore
+              .getDocument<{ login?: { mode?: string; username?: string } }>(
+                `teacher_profiles/${membership.tenantId}~${membership.teacherId}`
+              )
+              .catch(() => ({ exists: false as const }))
+          : Promise.resolve({ exists: false as const }),
+      ]);
+      const recordedUsername =
+        (teacherDoc.exists && teacherDoc.data?.login?.mode === 'username'
+          ? teacherDoc.data.login.username
+          : undefined) ||
+        (userDoc.exists ? userDoc.data?.username : undefined);
+
+      if (recordedUsername && recordedUsername.trim().toLowerCase() !== enteredUsername) {
+        return reply({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' }, 401);
+      }
+    }
+
     const tenantSlug = activeTenant?.slug || '';
 
     let defaultRedirectUrl = tenantSlug ? `/center/${tenantSlug}` : '/login';
@@ -247,7 +297,7 @@ export async function POST(req: NextRequest) {
     }
 
     const isProd = process.env.NODE_ENV === 'production';
-    const cookieMaxAge = 86400 * 7;
+    const cookieMaxAge = 86400 * 30;
     const secureAttr = isProd ? '; Secure' : '';
 
     // Store ONLY the cryptographically verified Firebase ID token in an HttpOnly cookie.
@@ -289,8 +339,7 @@ export async function POST(req: NextRequest) {
     });
 
     return response;
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : 'تعذّر إتمام تسجيل الدخول';
-    return reply({ error: msg }, 500);
+  } catch {
+    return reply({ error: 'تعذّر إتمام تسجيل الدخول حاليًا. أعد المحاولة بعد قليل.' }, 503);
   }
 }

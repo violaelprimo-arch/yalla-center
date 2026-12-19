@@ -64,11 +64,79 @@ const loginSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('google'), email: z.string().trim().toLowerCase().email('اكتب بريد Google صحيح').max(254) }),
 ]);
 
+export const RESERVED_TEACHER_USERNAMES = new Set([
+  'admin',
+  'administrator',
+  'owner',
+  'root',
+  'system',
+  'support',
+  'staff',
+  'api',
+  'auth',
+  'login',
+  'logout',
+  'teacher',
+  'teachers',
+  'student',
+  'students',
+  'parent',
+  'parents',
+  'center',
+  'null',
+  'undefined',
+]);
+
+export const FORBIDDEN_TEACHER_SELF_FIELDS = [
+  'role',
+  'permissions',
+  'tabs',
+  'contracts',
+  'active',
+  'isActive',
+  'login',
+  'tenantId',
+  'id',
+  'uid',
+  'groupIds',
+  'groups',
+  'rate',
+  'salary',
+  'percentage',
+  'accounting',
+] as const;
+
+const avatarUrlSchema = z
+  .string()
+  .trim()
+  .max(2048, 'رابط الصورة طويل جداً')
+  .refine(
+    (val) => val.startsWith('/api/media/') || /^https:\/\/[^\s]+$/i.test(val),
+    'رابط الصورة غير صالح'
+  );
+
+const emailOptionalSchema = z
+  .union([
+    z.literal(''),
+    z.null(),
+    z.string().trim().toLowerCase().email('اكتب بريدًا إلكترونيًا صحيحًا').max(160),
+  ])
+  .transform((val) => (val && val.trim() ? val.trim().toLowerCase() : null));
+
+const bioOptionalSchema = z
+  .union([z.literal(''), z.null(), z.string().trim().max(1000, 'النبذة التعريفية لا تتجاوز 1000 حرف')])
+  .transform((val) => (val && val.trim() ? val.trim() : null));
+
 export const teacherInputSchema = z.object({
   fullName: z.string().trim().min(1, 'اسم المعلم مطلوب').max(100),
   phone: phone,
   phone2: z.union([z.literal(''), phone]),
   avatarData: z.string().max(90000).regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/, 'صورة المعلم غير صالحة').nullable(),
+  avatarUrl: avatarUrlSchema.nullable().optional(),
+  email: emailOptionalSchema.optional(),
+  bio: bioOptionalSchema.optional(),
+  stages: z.array(key).max(30).transform((items) => [...new Set(items)]).optional(),
+  specialties: z.array(z.string().trim().min(1).max(80)).max(30).transform((items) => [...new Set(items)]).optional(),
   contracts: z.array(contractSchema).max(100)
     .refine(items => new Set(items.map(item => item.level)).size === items.length, 'اختر كل مرحلة أو صف مرة واحدة'),
   subjectIds: z.array(key).max(100).transform(items => [...new Set(items)]),
@@ -86,6 +154,40 @@ export const teacherInputSchema = z.object({
   }
 });
 
+export const teacherSelfProfileSchema = z
+  .object({
+    fullName: z.string().trim().min(2, 'الاسم الكامل يجب أن يكون حرفين على الأقل').max(100),
+    phone: phone,
+    phone2: z.union([z.literal(''), phone]).optional().default(''),
+    email: emailOptionalSchema.optional(),
+    bio: bioOptionalSchema.optional(),
+    stages: z.array(key).max(30).transform((items) => [...new Set(items)]).default([]),
+    subjectIds: z.array(key).max(100).transform((items) => [...new Set(items)]).default([]),
+    specialties: z
+      .array(z.string().trim().min(1, 'التخصص غير صالح').max(80))
+      .max(30)
+      .transform((items) => [...new Set(items)])
+      .default([]),
+    version: z.number().int().min(0).optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (input.phone2 && input.phone2 === input.phone) {
+      ctx.addIssue({ code: 'custom', path: ['phone2'], message: 'رقم الهاتف الإضافي لازم يكون مختلفًا عن الأساسي' });
+    }
+  });
+
+export type TeacherSelfProfileInput = z.output<typeof teacherSelfProfileSchema>;
+
+export const teacherUsernameChangeSchema = z.object({
+  newUsername: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(usernamePattern, 'اسم المستخدم من 3 إلى 32 حرفًا إنجليزيًا أو رقمًا أو (_) أو (.) أو (-)')
+    .refine((val) => !RESERVED_TEACHER_USERNAMES.has(val), 'اسم المستخدم محجوز للنظام، اختر اسمًا آخر'),
+  currentPassword: z.string().min(1).max(128).optional(),
+});
+
 export type TeacherInput = z.output<typeof teacherInputSchema>;
 export type TeacherContract = TeacherInput['contracts'][number];
 export type LegacyTeacherContract = Extract<TeacherContract, { value: number }>;
@@ -97,6 +199,8 @@ export interface TeacherProfile extends TeacherInput {
   active: boolean;
   version: number;
   updatedAt: string;
+  authEmail?: string | null;
+  linkedGoogleEmail?: string | null;
 }
 
 export interface ExtraSessionRequest {
@@ -144,6 +248,13 @@ export function normalizeTeacherProfile(
     phone: raw.phone || '',
     phone2: raw.phone2 || '',
     avatarData: raw.avatarData ?? null,
+    ...(raw.avatarUrl !== undefined ? { avatarUrl: raw.avatarUrl ?? null } : {}),
+    ...(raw.email !== undefined ? { email: raw.email ?? null } : {}),
+    ...(raw.bio !== undefined ? { bio: raw.bio ?? null } : {}),
+    ...(Array.isArray(raw.stages) ? { stages: raw.stages } : {}),
+    ...(Array.isArray(raw.specialties) ? { specialties: raw.specialties } : {}),
+    ...(raw.authEmail !== undefined ? { authEmail: raw.authEmail ?? null } : {}),
+    ...(raw.linkedGoogleEmail !== undefined ? { linkedGoogleEmail: raw.linkedGoogleEmail ?? null } : {}),
     contracts,
     subjectIds,
     login: raw.login ?? null,

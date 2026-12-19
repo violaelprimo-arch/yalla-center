@@ -1,6 +1,23 @@
 import type { IDataProvider } from '@/lib/dal';
 import { MockDataProvider } from '@/lib/dal/mock-data';
-import type { Classroom, Group, Tenant } from '@/lib/dal/types';
+import type {
+  Attendance,
+  Classroom,
+  Enrollment,
+  Group,
+  Invoice,
+  Session,
+  TeacherAdvance,
+  TeacherPayroll,
+  TeacherRate,
+  Tenant,
+  User,
+} from '@/lib/dal/types';
+import {
+  listFirestoreEnrollments,
+  listFirestoreSessions,
+  listFirestoreStudents,
+} from './center-operations-service';
 import {
   archiveClassroom,
   archiveGroup,
@@ -241,6 +258,51 @@ export async function archiveManagedClassroom(
   return archived;
 }
 
+function normalizeTenantRecord<T extends object>(
+  tenantId: string,
+  row: { id: string; data: T }
+): T & { id: string; tenantId: string } {
+  const prefix = `${tenantId}~`;
+  const rec = row.data as Record<string, unknown>;
+  const id =
+    typeof rec.id === 'string' && rec.id.trim()
+      ? rec.id.trim()
+      : row.id.startsWith(prefix)
+        ? row.id.slice(prefix.length)
+        : row.id;
+  return {
+    ...row.data,
+    id,
+    tenantId: typeof rec.tenantId === 'string' && rec.tenantId ? rec.tenantId : tenantId,
+  };
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const status = (err as { status?: unknown }).status;
+  if (status === 403) return true;
+  const message = err instanceof Error ? err.message : String(err);
+  return /permission|insufficient|forbidden/i.test(message);
+}
+
+async function queryOptionalTenantCollection<T extends object>(
+  store: ILessonScoreStore,
+  collectionId: string,
+  tenantId: string
+): Promise<Array<T & { id: string; tenantId: string }>> {
+  try {
+    const rows = await store.queryCollection<T>(collectionId, [
+      { fieldPath: 'tenantId', op: 'EQUAL', value: tenantId },
+    ]);
+    return rows.map((row) => normalizeTenantRecord<T>(tenantId, row));
+  } catch (err) {
+    if (isPermissionDeniedError(err)) {
+      return [];
+    }
+    throw err;
+  }
+}
+
 export async function loadGroupProvider(
   store: ILessonScoreStore,
   tenant: Tenant,
@@ -251,15 +313,67 @@ export async function loadGroupProvider(
   if (!(await dal.getTenantById(tenant.id))) {
     await dal.createTenant(tenant);
   }
-  const [groups, catalog, rooms] = await Promise.all([
+  const sourceMock =
+    sourceDal && 'enrollments' in sourceDal && Array.isArray((sourceDal as MockDataProvider).enrollments)
+      ? (sourceDal as MockDataProvider)
+      : null;
+
+  const [
+    groups,
+    catalog,
+    rooms,
+    storeEnrollments,
+    storeStudents,
+    storeSessions,
+    storeAttendanceRows,
+    storeRates,
+    storePayroll,
+    storeAdvances,
+    storeInvoices,
+  ] = await Promise.all([
     listManagedGroups(store, tenant.id),
     listMasterData({ store, dal, tenant }),
     listManagedClassrooms(store, tenant.id),
+    useSeed ? Promise.resolve([] as Enrollment[]) : listFirestoreEnrollments(store, tenant.id),
+    useSeed ? Promise.resolve([] as User[]) : listFirestoreStudents(store, tenant.id),
+    useSeed ? Promise.resolve([] as Session[]) : listFirestoreSessions(store, tenant.id),
+    useSeed
+      ? Promise.resolve([])
+      : store.queryCollection<Attendance>('center_attendance', [
+          { fieldPath: 'tenantId', op: 'EQUAL', value: tenant.id },
+        ]),
+    useSeed ? Promise.resolve([] as TeacherRate[]) : queryOptionalTenantCollection<TeacherRate>(store, 'teacher_rates', tenant.id),
+    useSeed ? Promise.resolve([] as TeacherPayroll[]) : queryOptionalTenantCollection<TeacherPayroll>(store, 'teacher_payroll', tenant.id),
+    useSeed ? Promise.resolve([] as TeacherAdvance[]) : queryOptionalTenantCollection<TeacherAdvance>(store, 'teacher_advances', tenant.id),
+    useSeed ? Promise.resolve([] as Invoice[]) : queryOptionalTenantCollection<Invoice>(store, 'center_invoices', tenant.id),
   ]);
+
   const baseGroups = useSeed && sourceDal ? await sourceDal.getGroups(tenant.id) : [];
   const baseRooms = useSeed && sourceDal ? await sourceDal.getClassrooms(tenant.id) : [];
   dal.setManagedGroups(tenant.id, mergeManagedRecords(baseGroups, groups));
   dal.setMasterData(tenant.id, catalog);
   dal.setManagedClassrooms(tenant.id, mergeManagedRecords(baseRooms, rooms));
+
+  if (!useSeed) {
+    const storeAttendance = storeAttendanceRows.map((row) => normalizeTenantRecord<Attendance>(tenant.id, row));
+    const sourceStudents = sourceMock ? sourceMock.users.filter((u) => u.tenantId === tenant.id) : [];
+    const sourceEnrollments = sourceMock ? sourceMock.enrollments.filter((e) => e.tenantId === tenant.id) : [];
+    const sourceSessions = sourceMock ? sourceMock.sessions.filter((s) => s.tenantId === tenant.id) : [];
+    const sourceAttendance = sourceMock ? sourceMock.attendance.filter((a) => a.tenantId === tenant.id) : [];
+    const sourceRates = sourceMock ? sourceMock.teacherRates.filter((r) => r.tenantId === tenant.id) : [];
+    const sourcePayroll = sourceMock ? sourceMock.teacherPayroll.filter((p) => p.tenantId === tenant.id) : [];
+    const sourceAdvances = sourceMock ? sourceMock.teacherAdvances.filter((a) => a.tenantId === tenant.id) : [];
+    const sourceInvoices = sourceMock ? sourceMock.invoices.filter((i) => i.tenantId === tenant.id) : [];
+
+    dal.users = mergeManagedRecords(sourceStudents, storeStudents);
+    dal.enrollments = mergeManagedRecords(sourceEnrollments, storeEnrollments);
+    dal.sessions = mergeManagedRecords(dal.sessions, mergeManagedRecords(sourceSessions, storeSessions));
+    dal.attendance = mergeManagedRecords(sourceAttendance, storeAttendance);
+    dal.teacherRates = mergeManagedRecords(sourceRates, storeRates);
+    dal.teacherPayroll = mergeManagedRecords(sourcePayroll, storePayroll);
+    dal.teacherAdvances = mergeManagedRecords(sourceAdvances, storeAdvances);
+    dal.invoices = mergeManagedRecords(sourceInvoices, storeInvoices);
+  }
+
   return dal;
 }

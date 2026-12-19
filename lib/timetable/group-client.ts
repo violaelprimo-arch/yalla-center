@@ -5,7 +5,7 @@ import type { Classroom, Group, Tenant, UserRole } from '@/lib/dal/types';
 import type { MasterData } from '@/lib/dal/master-data';
 import { getDataProvider } from '@/lib/dal/factory';
 import { INITIAL_SEEDED_DATA, MockDataProvider } from '@/lib/dal/mock-data';
-import { getFreshFirebaseIdToken, type FirebaseAuthSessionState } from '@/lib/firebase/client';
+import { authorizedFetch, emitCenterDataSync, getFreshFirebaseIdToken, type FirebaseAuthSessionState } from '@/lib/firebase/client';
 import { readDemoTeacherProfiles } from '@/lib/teachers/client';
 import {
   archiveClassroom,
@@ -104,7 +104,7 @@ async function requestGroups<T>(
   input?: object,
   signal?: AbortSignal
 ): Promise<T> {
-  const response = await fetch(`/api/center/${encodeURIComponent(slug)}/groups`, {
+  const response = await authorizedFetch(`/api/center/${encodeURIComponent(slug)}/groups`, {
     cache: 'no-store',
     signal,
     method: input ? 'POST' : 'GET',
@@ -116,6 +116,9 @@ async function requestGroups<T>(
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) throw new Error(result?.error ?? 'تعذّر الاتصال بخدمة المجموعات');
+  if (input) {
+    emitCenterDataSync('groups_updated');
+  }
   return result as T;
 }
 
