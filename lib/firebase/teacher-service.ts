@@ -310,6 +310,46 @@ export async function saveTeacherProfile(
     });
   }
 
+  if (input.login && email && nextPath && nextPath === previousPath && input.login.mode === 'username' && password) {
+    if (password.length < 8 || password.length > 128) {
+      throw new TeacherServiceError(400, 'كلمة مرور المعلم يجب أن تكون من 8 إلى 128 حرفًا');
+    }
+    const existingLink = await store.getDocument<LoginLink>(nextPath);
+    const targetUid =
+      (existingLink.exists && existingLink.data.uid) ||
+      `yc_${await digest(JSON.stringify([tenant.id, id, email]))}`;
+    await updateAuthAccountPassword(targetUid, email, password);
+
+    const username = input.login.username.trim().toLowerCase();
+    writes.push({
+      type: 'set',
+      documentPath: `system_usernames/${username}`,
+      data: {
+        username,
+        email,
+        uid: targetUid,
+        teacherId: id,
+        tenantId: tenant.id,
+        tenantSlug: tenant.slug,
+        role: 'TEACHER',
+        updatedAt: profile.updatedAt,
+      },
+    });
+    writes.push({
+      type: 'set',
+      documentPath: `staff_memberships/${targetUid}`,
+      data: {
+        uid: targetUid,
+        email,
+        displayName: input.fullName,
+        tenantId: tenant.id,
+        role: 'TEACHER',
+        teacherId: id,
+        isActive: true,
+      },
+    });
+  }
+
   if (previous?.login?.mode === 'username' && input.login?.mode === 'username' && previous.login.username !== input.login.username) {
     writes.push({ type: 'delete', documentPath: `system_usernames/${previous.login.username}` });
   }
@@ -319,6 +359,56 @@ export async function saveTeacherProfile(
   }
   await store.commit(writes);
   return profile;
+}
+
+async function updateAuthAccountPassword(uid: string, email: string, password: string): Promise<void> {
+  const token = await getServiceAccountAccessToken(fetch, 'https://www.googleapis.com/auth/identitytoolkit').catch(() => null);
+  if (token) {
+    const url = `https://identitytoolkit.googleapis.com/v1/projects/${getFirebaseProjectId()}/accounts:update`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ localId: uid, email, password }),
+    });
+    const result = await res.json().catch(() => ({})) as { error?: { message?: string } };
+    if (!res.ok) {
+      if (result.error?.message?.startsWith('WEAK_PASSWORD')) {
+        throw new TeacherServiceError(400, 'كلمة المرور لا تستوفي سياسة Firebase للمشروع');
+      }
+      throw new TeacherServiceError(503, 'تعذّر تحديث كلمة مرور المعلم في Firebase Authentication');
+    }
+    return;
+  }
+  await provisionUsernameAccount(uid, email, password);
+}
+
+export async function deleteTeacherProfile(context: TeacherServiceContext, id: string, version: number) {
+  const { tenant, store } = context;
+  const { path, previous, precondition } = await expectTeacher(context, id, version);
+  const writes: FirestoreWriteOperation[] = [
+    { type: 'delete', documentPath: path, currentDocument: precondition },
+  ];
+
+  if (previous?.login) {
+    const prevEmail = loginEmail(tenant, previous.login);
+    const prevLoginPath = await loginPath(tenant, previous.login.mode, prevEmail);
+    const existingLink = await store.getDocument<LoginLink>(prevLoginPath).catch(() => ({ exists: false as const, data: undefined }));
+    writes.push({ type: 'delete', documentPath: prevLoginPath });
+
+    if (previous.login.mode === 'username') {
+      const username = previous.login.username.trim().toLowerCase();
+      if (username) {
+        writes.push({ type: 'delete', documentPath: `system_usernames/${username}` });
+      }
+      const prevUid =
+        (existingLink.exists && existingLink.data?.uid) ||
+        `yc_${await digest(JSON.stringify([tenant.id, id, prevEmail]))}`;
+      writes.push({ type: 'delete', documentPath: `staff_memberships/${prevUid}` });
+    }
+  }
+
+  await store.commit(writes);
+  return { deleted: true, id };
 }
 
 export async function archiveTeacherProfile(context: TeacherServiceContext, id: string, version: number) {

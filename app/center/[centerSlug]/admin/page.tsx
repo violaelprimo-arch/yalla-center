@@ -31,6 +31,7 @@ import { InteractiveBarChart } from '@/components/ui/interactive-chart';
 import { SaasPlatformService } from '@/lib/saas/service';
 import type { CenterExtended } from '@/lib/saas/types';
 import { getDataProvider } from '@/lib/dal/factory';
+import { AccountsManagerPanel } from '@/components/admin/accounts-manager-panel';
 
 export default function CenterAdminPortalPage() {
   const { tenant, branches, currentRole, currentUser, groupData, masterData } = useTenant();
@@ -261,6 +262,11 @@ export default function CenterAdminPortalPage() {
           </Link>
         </div>
       </div>
+
+      {/* Unified Username & Password Provisioning for Assistants, Students & Parents */}
+      {['CENTER_ADMIN', 'PLATFORM_OWNER'].includes(currentRole) && (
+        <AccountsManagerPanel centerSlug={tenant.slug} />
+      )}
     </div>
   );
 }

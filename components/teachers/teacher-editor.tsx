@@ -188,6 +188,15 @@ export function TeacherEditor({
         setError('كلمة المرور وتأكيد كلمة المرور غير متطابقتين');
         return;
       }
+    } else if (!demo && input.login?.mode === 'username' && password) {
+      if (password.length < 8) {
+        setError('كلمة المرور الجديدة لازم تكون 8 أحرف على الأقل');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('كلمة المرور الجديدة وتأكيدها غير متطابقتين');
+        return;
+      }
     }
 
     setStep(2);
@@ -221,7 +230,7 @@ export function TeacherEditor({
 
     setSaving(true);
     try {
-      await onSave(parsed.data, needsPassword ? password : undefined);
+      await onSave(parsed.data, password.trim() ? password : undefined);
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر حفظ بيانات المعلم');
@@ -595,40 +604,40 @@ export function TeacherEditor({
                         }
                       />
                     </div>
-                    {needsPassword && (
-                      <>
-                        <div>
-                          <label className="text-xs font-semibold text-foreground">كلمة المرور (مبدئية)</label>
-                          <input
-                            className={control}
-                            aria-label="كلمة المرور"
-                            dir="ltr"
-                            type="password"
-                            autoComplete="new-password"
-                            minLength={8}
-                            maxLength={128}
-                            placeholder="••••••••"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                          />
-                        </div>
-                        <div>
-                          <label className="text-xs font-semibold text-foreground">تأكيد كلمة المرور</label>
-                          <input
-                            className={control}
-                            aria-label="تأكيد كلمة المرور"
-                            dir="ltr"
-                            type="password"
-                            autoComplete="new-password"
-                            minLength={8}
-                            maxLength={128}
-                            placeholder="••••••••"
-                            value={confirmPassword}
-                            onChange={(e) => setConfirmPassword(e.target.value)}
-                          />
-                        </div>
-                      </>
-                    )}
+                    <div>
+                      <label className="text-xs font-semibold text-foreground">
+                        {needsPassword ? 'كلمة المرور *' : 'كلمة المرور (تغيير اختياري)'}
+                      </label>
+                      <input
+                        className={control}
+                        aria-label="كلمة المرور"
+                        dir="ltr"
+                        type="password"
+                        autoComplete="new-password"
+                        minLength={8}
+                        maxLength={128}
+                        placeholder={needsPassword ? '8 أحرف على الأقل' : 'اتركها فارغة للإبقاء على الحالية'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-foreground">
+                        {needsPassword ? 'تأكيد كلمة المرور *' : 'تأكيد كلمة المرور الجديدة'}
+                      </label>
+                      <input
+                        className={control}
+                        aria-label="تأكيد كلمة المرور"
+                        dir="ltr"
+                        type="password"
+                        autoComplete="new-password"
+                        minLength={8}
+                        maxLength={128}
+                        placeholder="••••••••"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                      />
+                    </div>
                   </div>
                 )}
 

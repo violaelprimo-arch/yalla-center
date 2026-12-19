@@ -330,11 +330,11 @@ function TeachersDirectory() {
     }
   }
 
-  // Soft delete / archive
+  // Permanent delete teacher from directory (both active and inactive lists)
   async function archiveTeacher(teacher: User, profile?: TeacherProfile) {
     if (
       !window.confirm(
-        `حذف ${teacher.fullName} من قائمة المعلمين وإيقاف دخوله؟ سيتم حفظ كافة سجلات الحصص والدرجات والعمليات المالية السابقة دون أي مساس بها.`
+        `حذف ${teacher.fullName} نهائياً من قائمة المعلمين وإلغاء حساب دخوله؟ سيتم إزالته من القائمة بالكامل ولن يظهر في غير النشطين.`
       )
     )
       return;
@@ -342,16 +342,42 @@ function TeachersDirectory() {
     setNotice('');
     setError('');
     try {
-      await persistTeacher(
-        teacher.id,
-        profile?.version ?? 0,
-        teacherInputFrom(profile, teacher, centerGroups),
-        undefined,
-        true
-      );
-      setNotice('تم تعطيل وحفظ سجل المعلم بنجاح مع الحفاظ على كافة البيانات التاريخية');
+      if (demo) {
+        setBaseTeachers((prev) => (prev ?? []).filter((t) => t.id !== teacher.id));
+        setDirectory((prev) =>
+          prev
+            ? {
+                ...prev,
+                data: {
+                  ...prev.data,
+                  profiles: prev.data.profiles.filter((p) => p.id !== teacher.id),
+                },
+              }
+            : prev
+        );
+      } else {
+        await teacherApi<{ deleted: boolean; id: string }>(
+          tenant.slug,
+          auth.idToken!,
+          '',
+          { action: 'delete', id: teacher.id, version: profile?.version ?? 0 }
+        );
+        setBaseTeachers((prev) => (prev ?? []).filter((t) => t.id !== teacher.id));
+        setDirectory((prev) =>
+          prev?.token === auth.idToken
+            ? {
+                ...prev,
+                data: {
+                  ...prev.data,
+                  profiles: prev.data.profiles.filter((p) => p.id !== teacher.id),
+                },
+              }
+            : prev
+        );
+      }
+      setNotice(`تم حذف ${teacher.fullName} نهائياً وإزالة حساب دخوله بنجاح`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'تعذّر حذف المعلم');
+      setError(cause instanceof Error ? cause.message : 'تعذّر حذف المعلم نهائياً');
     } finally {
       setArchiving(undefined);
     }

@@ -7,7 +7,7 @@ import {
   createServerFirestoreStore, extractBearerToken, FirebaseAuthError, FirestoreHttpError, verifyFirebaseIdToken,
 } from '@/lib/firebase/server';
 import {
-  archiveTeacherProfile, assertTeacherManager, getSignedInTeacher, listExtraSessionRequests,
+  archiveTeacherProfile, deleteTeacherProfile, assertTeacherManager, getSignedInTeacher, listExtraSessionRequests,
   listTeacherProfiles, readTeacherPortal, saveTeacherProfile, submitTeacherExtraSession, TeacherServiceError,
 } from '@/lib/firebase/teacher-service';
 import { extraSessionSchema, teacherIdSchema, teacherInputSchema } from '@/lib/teachers/profile';
@@ -21,6 +21,7 @@ const mutation = z.discriminatedUnion('action', [
     input: teacherInputSchema, password: z.string().max(128).optional(),
   }),
   z.object({ action: z.literal('archive'), id: teacherIdSchema, version: z.number().int().min(0) }),
+  z.object({ action: z.literal('delete'), id: teacherIdSchema, version: z.number().int().min(0) }),
   z.object({ action: z.literal('extraSession'), request: extraSessionSchema }),
 ]);
 
@@ -113,6 +114,9 @@ export async function POST(req: NextRequest, { params }: Params) {
       return reply({ request: await submitTeacherExtraSession({ ...context, dal: await loadGroupProvider(context.store, context.tenant, context.dal) }, teacher, input.request) });
     }
     await assertTeacherManager(context.store, token.uid, context.tenant.id, false, token.email, token.rawClaims);
+    if (input.action === 'delete') {
+      return reply(await deleteTeacherProfile(context, input.id, input.version));
+    }
     if (input.action === 'archive') {
       return reply({ profile: await archiveTeacherProfile(context, input.id, input.version) });
     }

@@ -5,20 +5,18 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
-  LayoutDashboard,
-  Building2,
-  Globe,
-  Inbox,
-  Sparkles,
-  Bot,
-  Wallet,
-  ShieldCheck,
   Home,
-  X,
+  Building2,
+  CreditCard,
+  Layers,
+  FlaskConical,
+  Settings,
+  Wallet,
+  Globe,
   LogOut,
+  X,
   FileSpreadsheet,
   Receipt,
-  CreditCard,
   ArrowUpRight,
   TrendingUp,
   Download,
@@ -28,7 +26,6 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { BrandIcon } from '@/components/brand/brand-icon';
-import { SaasPlatformService } from '@/lib/saas/service';
 import { useMotionTheme } from '@/lib/motion/context';
 
 export const FINANCE_SUB_TABS = [
@@ -44,40 +41,40 @@ export const FINANCE_SUB_TABS = [
 
 export const OWNER_NAV_TABS = [
   {
-    title: 'لوحة القيادة المركزية',
+    title: 'نظرة عامة',
     href: '/owner',
     exact: true,
-    icon: LayoutDashboard,
+    icon: Home,
     badgeKey: null as null | 'centers' | 'requests' | 'plans' | 'website' | 'ai',
   },
   {
-    title: 'إدارة السناتر والاشتراكات',
+    title: 'السناتر',
     href: '/owner/centers',
     icon: Building2,
     badgeKey: 'centers' as const,
   },
   {
-    title: 'الواجهة الرئيسية (الموقع)',
-    href: '/owner/website',
-    icon: Globe,
-    badgeKey: 'website' as const,
+    title: 'الاشتراكات',
+    href: '/owner/subscriptions',
+    icon: CreditCard,
+    badgeKey: null as null,
   },
   {
-    title: 'السناتر والحجوزات',
-    href: '/owner/requests',
-    icon: Inbox,
-    badgeKey: 'requests' as const,
-  },
-  {
-    title: 'الباقات والاشتراكات',
+    title: 'الباقات',
     href: '/owner/plans',
-    icon: Sparkles,
+    icon: Layers,
     badgeKey: 'plans' as const,
   },
   {
-    title: 'إعدادات التواصل والـ AI',
+    title: 'طلبات التجربة',
+    href: '/owner/requests',
+    icon: FlaskConical,
+    badgeKey: 'requests' as const,
+  },
+  {
+    title: 'إعدادات المنصة',
     href: '/owner/settings',
-    icon: Bot,
+    icon: Settings,
     badgeKey: 'ai' as const,
   },
   {
@@ -85,6 +82,12 @@ export const OWNER_NAV_TABS = [
     href: '/owner/finance',
     icon: Wallet,
     badgeKey: null,
+  },
+  {
+    title: 'الموقع العام (CMS)',
+    href: '/owner/website',
+    icon: Globe,
+    badgeKey: 'website' as const,
   },
 ];
 
@@ -105,38 +108,21 @@ export function OwnerSidebar({
   const [counts, setCounts] = useState({ centers: 0, requests: 0, plans: 0 });
 
   useEffect(() => {
-    const syncCounts = () => {
-      const centers = SaasPlatformService.getCenters();
-      const requests = SaasPlatformService.getRequests();
-      const plans = SaasPlatformService.getPlans(true);
-      setCounts({
-        centers: centers.length,
-        requests: requests.filter((r) => r.status === 'new' || r.status === 'under_review').length,
-        plans: plans.length,
-      });
-    };
-    syncCounts();
-    window.addEventListener('storage', syncCounts);
-    return () => window.removeEventListener('storage', syncCounts);
-  }, [pathname]);
-
-  const getDynamicBadge = (key: (typeof OWNER_NAV_TABS)[number]['badgeKey']) => {
-    if (key === 'centers') return counts.centers > 0 ? `${counts.centers} سنتر` : null;
-    if (key === 'requests') return counts.requests > 0 ? `جديد ${counts.requests}` : null;
-    if (key === 'plans') return counts.plans > 0 ? `${counts.plans} باقات` : null;
-    if (key === 'website') return 'CMS';
-    if (key === 'ai') return 'AI';
-    return null;
-  };
+    // Kept lightweight and safe for hydration
+    void counts;
+  }, [counts]);
 
   const isTabActive = (href: string, exact = false) => {
     if (exact) return pathname === href;
     return pathname.startsWith(href);
   };
 
+  // Primary 6 tabs match 02-Owner.png exactly; secondary tabs are tucked cleanly below a subtle divider
+  const primaryTabs = OWNER_NAV_TABS.slice(0, 6);
+  const secondaryTabs = OWNER_NAV_TABS.slice(6);
+
   return (
     <>
-      {/* Mobile Backdrop */}
       {mobileOpen && (
         <div
           role="button"
@@ -144,171 +130,165 @@ export function OwnerSidebar({
           aria-label="إغلاق القائمة"
           onClick={onClose}
           onKeyDown={(e) => e.key === 'Escape' && onClose?.()}
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden"
+          className="fixed inset-0 bg-black/40 backdrop-blur-sm z-40 lg:hidden"
         />
       )}
 
       <aside
-        className={`h-screen fixed right-0 top-0 z-50 flex flex-col bg-[#0B132B] text-[#F8FAFC] border-l border-[#1C2541] shadow-soft-lg select-none transition-all duration-300 ease-in-out lg:translate-x-0 ${
-          collapsed ? 'w-64 lg:w-20' : 'w-64'
+        className={`h-screen fixed right-0 top-0 z-50 flex flex-col bg-white dark:bg-[#0B132B] text-[#0C1B3A] dark:text-[#F8FAFC] border-l border-[#E6ECF5] dark:border-[#1C2541] shadow-[0_0_24px_rgba(12,27,58,0.04)] select-none transition-all duration-300 ease-in-out lg:translate-x-0 ${
+          collapsed ? 'w-[270px] lg:w-20' : 'w-[270px]'
         } ${mobileOpen ? 'translate-x-0' : 'translate-x-full'}`}
         dir="rtl"
       >
-        {/* Brand & Portal Header */}
-        <div className="p-4 border-b border-[#1C2541] flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <Link prefetch={false}
+        {/* Brand & Owner Role Pill (Matching 02-Owner.png) */}
+        <div className="pt-6 pb-4 px-5 flex flex-col items-center gap-3 relative">
+          <div className="w-full flex items-center justify-center relative">
+            <Link
               href="/owner"
               onClick={onClose}
-              className="inline-flex items-center gap-2 transition-transform hover:scale-[1.01] overflow-hidden"
+              className="inline-flex items-center justify-center transition-transform hover:scale-[1.01]"
             >
               {collapsed ? (
-                <BrandIcon size={34} priority />
+                <BrandIcon size={36} priority />
               ) : (
-                <BrandLogo theme="dark" width={140} height={34} priority />
+                <BrandLogo theme="auto" width={165} height={48} priority />
               )}
             </Link>
-            <div className="flex items-center gap-1">
-              {onToggleCollapse && (
-                <button
-                  type="button"
-                  onClick={onToggleCollapse}
-                  aria-label={collapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
-                  title={collapsed ? 'توسيع القائمة' : 'طي القائمة'}
-                  className="hidden lg:inline-flex p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
-                >
-                  {collapsed ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="إغلاق القائمة الجانبية"
-                className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="إغلاق القائمة الجانبية"
+              className="lg:hidden absolute left-0 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
           {!collapsed && (
-            <div className="flex items-center justify-between gap-2 mt-1">
-              <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-purple-400" />
-                <span>بوابة مالك المنصة</span>
-              </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                Super-Admin
-              </span>
-            </div>
+            <span className="inline-flex items-center justify-center px-6 py-1.5 rounded-full bg-[#EEF2F9] dark:bg-white/10 text-[#0C1B3A] dark:text-slate-200 text-xs font-bold">
+              مالك المنصة
+            </span>
+          )}
+
+          {onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-label={collapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
+              className="hidden lg:inline-flex absolute -left-3 top-8 w-6 h-6 items-center justify-center rounded-full bg-white dark:bg-[#111A38] border border-[#E6ECF5] dark:border-[#1C2541] text-slate-400 hover:text-[#1657F6] shadow-sm transition-colors"
+            >
+              {collapsed ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+            </button>
           )}
         </div>
 
-        {/* Main Navigation Tabs */}
-        <nav className="flex-1 overflow-y-auto p-3 space-y-1.5 custom-scrollbar">
-          {!collapsed && (
-            <div className="px-3 pb-1 text-[10px] font-black tracking-wider text-slate-400 uppercase">
-              أقسام الإدارة الرئيسية
-            </div>
-          )}
-
-          {OWNER_NAV_TABS.map((tab) => {
+        {/* Primary Navigation Tabs (6 items matching 02-Owner.png) */}
+        <nav className="flex-1 overflow-y-auto px-4 pt-3 pb-2 space-y-1.5">
+          {primaryTabs.map((tab) => {
             const active = isTabActive(tab.href, tab.exact);
             const Icon = tab.icon;
-            const isFinanceTab = tab.href === '/owner/finance';
-            const badgeText = getDynamicBadge(tab.badgeKey);
 
             return (
-              <div key={tab.href} className="space-y-1">
-                <Link prefetch={false}
-                  href={tab.href}
-                  onClick={onClose}
-                  title={collapsed ? tab.title : undefined}
-                  className={`flex items-center ${
-                    collapsed ? 'justify-center px-2' : 'justify-between px-3'
-                  } py-2.5 rounded-xl text-xs font-bold transition-all relative ${
-                    active
-                      ? 'bg-[#111A38] text-brand-cyan-400 shadow-soft-sm ring-1 ring-brand-cyan-500/30'
-                      : 'text-slate-300 hover:text-white hover:bg-[#111A38]/60'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        active ? 'text-brand-cyan-400' : 'text-slate-400'
-                      }`}
-                    />
-                    {!collapsed && <span className="truncate">{tab.title}</span>}
-                  </div>
-
-                  {!collapsed && badgeText && (
-                    <span
-                      className={`text-[9px] px-1.5 py-0.5 rounded-full font-bold tabular-nums ${
-                        active
-                          ? 'bg-brand-cyan-500/20 text-brand-cyan-300 border border-brand-cyan-500/30'
-                          : 'bg-slate-800 text-slate-400 border border-slate-700'
-                      }`}
-                    >
-                      {badgeText}
-                    </span>
-                  )}
-
-                  {active && (
-                    <motion.span
-                      layoutId={isReduced ? undefined : 'ownerActiveIndicator'}
-                      className="absolute right-0 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-brand-cyan-500 rounded-l-full shadow-[0_0_12px_#00E5FF]"
-                    />
-                  )}
-                </Link>
-
-                {/* Sub-menu for the 8 financial tabs under 'الحسابات والمواعيد' */}
-                {isFinanceTab && active && !collapsed && (
-                  <div className="pr-5 pl-2 py-1 space-y-1 border-r border-[#1C2541] mr-3 my-1">
-                    {FINANCE_SUB_TABS.map((sub) => {
-                      const SubIcon = sub.icon;
-                      return (
-                        <Link prefetch={false}
-                          key={sub.id}
-                          href={sub.href}
-                          onClick={onClose}
-                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white hover:bg-[#111A38]/40 transition-colors"
-                        >
-                          <SubIcon className="w-3 h-3 text-brand-cyan-400/70 shrink-0" />
-                          <span className="truncate">{sub.title}</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
+              <Link
+                key={tab.href}
+                href={tab.href}
+                onClick={onClose}
+                title={collapsed ? tab.title : undefined}
+                className={`relative flex items-center ${
+                  collapsed ? 'justify-center px-2' : 'gap-3.5 px-4'
+                } py-3 rounded-xl text-[15px] font-bold transition-all duration-150 ${
+                  active
+                    ? 'text-white shadow-[0_8px_20px_-4px_rgba(22,87,246,0.45)]'
+                    : 'text-[#0C1B3A] dark:text-slate-300 hover:bg-[#F4F7FE] dark:hover:bg-white/5 hover:text-[#1657F6]'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId={isReduced ? undefined : 'ownerActivePill'}
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-gradient-to-l from-[#1D56F0] to-[#1657F6] -z-0"
+                  />
                 )}
-              </div>
+                <Icon
+                  className={`w-5 h-5 shrink-0 relative z-10 ${
+                    active ? 'text-white' : 'text-[#2B3B59] dark:text-slate-400'
+                  }`}
+                  strokeWidth={active ? 2.2 : 1.9}
+                />
+                {!collapsed && <span className="truncate relative z-10">{tab.title}</span>}
+              </Link>
             );
           })}
 
+          {/* Subtle divider keeping Finance & Website CMS accessible without cluttering top 6 */}
+          <div className="pt-3 mt-3 border-t border-[#E6ECF5] dark:border-[#1C2541] space-y-1">
+            {secondaryTabs.map((tab) => {
+              const active = isTabActive(tab.href, tab.exact);
+              const Icon = tab.icon;
+              const isFinanceTab = tab.href === '/owner/finance';
+
+              return (
+                <div key={tab.href} className="space-y-1">
+                  <Link
+                    href={tab.href}
+                    onClick={onClose}
+                    title={collapsed ? tab.title : undefined}
+                    className={`relative flex items-center ${
+                      collapsed ? 'justify-center px-2' : 'gap-3 px-4'
+                    } py-2.5 rounded-xl text-[13px] font-semibold transition-all ${
+                      active
+                        ? 'bg-[#E8EEFE] dark:bg-white/10 text-[#1657F6] dark:text-cyan-300 font-bold'
+                        : 'text-[#53627C] dark:text-slate-400 hover:bg-[#F4F7FE] dark:hover:bg-white/5 hover:text-[#0C1B3A]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    {!collapsed && <span className="truncate">{tab.title}</span>}
+                  </Link>
+
+                  {isFinanceTab && active && !collapsed && (
+                    <div className="pr-5 pl-2 py-1 space-y-1 border-r border-[#E6ECF5] dark:border-[#1C2541] mr-3 my-1">
+                      {FINANCE_SUB_TABS.map((sub) => {
+                        const SubIcon = sub.icon;
+                        return (
+                          <Link
+                            key={sub.id}
+                            href={sub.href}
+                            onClick={onClose}
+                            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-[#53627C] hover:text-[#1657F6] hover:bg-[#F4F7FE] transition-colors"
+                          >
+                            <SubIcon className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{sub.title}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </nav>
 
-        {/* Bottom Actions: Public Site & Sign Out */}
-        <div className="p-3 border-t border-[#1C2541] bg-[#070B19]/40 space-y-1">
-          <Link prefetch={false}
+        {/* Bottom Actions */}
+        <div className="p-3 border-t border-[#E6ECF5] dark:border-[#1C2541] space-y-1">
+          <Link
             href="/"
             onClick={onClose}
-            title={collapsed ? 'الموقع التسويقي العام' : undefined}
             className={`flex items-center ${
               collapsed ? 'justify-center px-2' : 'gap-2.5 px-3'
-            } py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-slate-200 hover:bg-[#111A38]/50 transition-colors`}
+            } py-2 rounded-xl text-xs font-semibold text-[#53627C] hover:text-[#0C1B3A] hover:bg-[#F4F7FE] transition-colors`}
           >
-            <Home className="w-4 h-4 text-slate-500 shrink-0" />
-            {!collapsed && <span>الموقع التسويقي العام</span>}
+            <Globe className="w-4 h-4 shrink-0" />
+            {!collapsed && <span>الموقع العام</span>}
           </Link>
-
-          <Link prefetch={false}
+          <Link
             href="/login"
             onClick={onClose}
-            title={collapsed ? 'تسجيل الخروج' : undefined}
             className={`flex items-center ${
               collapsed ? 'justify-center px-2' : 'gap-2.5 px-3'
-            } py-2 rounded-xl text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors`}
+            } py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors`}
           >
-            <LogOut className="w-4 h-4 text-rose-400 shrink-0" />
+            <LogOut className="w-4 h-4 shrink-0" />
             {!collapsed && <span>تسجيل الخروج</span>}
           </Link>
         </div>
