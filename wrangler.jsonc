@@ -13,6 +13,9 @@
   "version_metadata": {
     "binding": "CF_VERSION_METADATA"
   },
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
   "vars": {
     "APP_ENV": "production",
     "DATA_PROVIDER_MODE": "production",
