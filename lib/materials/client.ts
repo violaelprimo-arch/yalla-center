@@ -8,7 +8,11 @@ import { canManageMaterials, type MaterialMutation } from './management';
 
 export function useCenterMaterials(tenant: Tenant, auth: FirebaseAuthSessionState, user?: User) {
   const { id: tenantId, slug } = tenant;
-  const token = auth.idToken || getStoredFallbackToken();
+  const [fallbackToken, setFallbackToken] = useState<string | null>(null);
+  useEffect(() => {
+    setFallbackToken(getStoredFallbackToken());
+  }, [auth.idToken]);
+  const token = auth.idToken || fallbackToken;
   const isProduction =
     process.env.DATA_PROVIDER_MODE === 'production' ||
     process.env.DATA_PROVIDER_MODE === 'firebase' ||

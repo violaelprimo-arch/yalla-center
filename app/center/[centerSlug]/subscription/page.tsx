@@ -40,24 +40,78 @@ export default function CenterSubscriptionPage() {
   const [upgradeNotes, setUpgradeNotes] = useState('');
   const [upgradeSuccess, setUpgradeSuccess] = useState<string | null>(null);
 
-  useEffect(() => {
-    const c = SaasPlatformService.getCenterBySlug(tenant.slug);
-    if (c) {
-      setCenter(c);
-      const p = SaasPlatformService.getPlanById(c.subscriptionPlanId);
-      if (p) setPlan(p);
-      const invs = SaasPlatformService.getInvoices().filter((i) => i.tenantId === c.id || i.tenantSlug === c.slug);
-      setInvoices(invs);
-    }
-    const publicPlans = SaasPlatformService.getPlans(false);
-    setAllPlans(publicPlans);
-    if (publicPlans.length > 0) setSelectedUpgradePlanId(publicPlans[0].id);
-  }, [tenant.slug]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  if (!center) {
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const c = SaasPlatformService.getCenterBySlug(tenant.slug);
+      if (!active) return;
+      if (c) {
+        setCenter(c);
+        const p = SaasPlatformService.getPlanById(c.subscriptionPlanId);
+        setPlan(p || null);
+        const invs = SaasPlatformService.getInvoices().filter((i) => i.tenantId === c.id || i.tenantSlug === c.slug);
+        setInvoices(invs);
+      } else {
+        setCenter(null);
+        setPlan(null);
+        setInvoices([]);
+      }
+      const publicPlans = SaasPlatformService.getPlans(false);
+      setAllPlans(publicPlans);
+      if (publicPlans.length > 0) setSelectedUpgradePlanId(publicPlans[0].id);
+    } catch {
+      if (active) setLoadError('تعذّر تحميل بيانات الاشتراك السحابي في الوقت الحالي. يرجى إعادة المحاولة.');
+    } finally {
+      if (active) setLoading(false);
+    }
+    return () => {
+      active = false;
+    };
+  }, [tenant.slug, refreshKey]);
+
+  if (loading) {
     return (
       <div className="card-elevated p-8 rounded-2xl border border-border text-center text-xs text-muted-foreground bg-card" dir="rtl">
         جارٍ تحميل بيانات الاشتراك السحابي للسنتر...
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="card-elevated p-8 rounded-2xl border border-rose-500/30 bg-rose-500/5 text-center space-y-3" dir="rtl">
+        <AlertCircle className="w-8 h-8 text-rose-500 mx-auto" />
+        <h2 className="text-base font-bold text-foreground">تعذّر جلب بيانات الاشتراك</h2>
+        <p className="text-xs text-muted-foreground">{loadError}</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => setRefreshKey((k) => k + 1)}>
+          إعادة المحاولة
+        </Button>
+      </div>
+    );
+  }
+
+  if (!center) {
+    return (
+      <div className="card-elevated p-8 rounded-2xl border border-border bg-card text-center space-y-4" dir="rtl">
+        <CreditCard className="w-10 h-10 text-brand-cyan-600 mx-auto" />
+        <h1 className="text-lg font-black text-foreground">لا يوجد سجل اشتراك نشط لـ {tenant.nameAr}</h1>
+        <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
+          لم يتم ربط باقة اشتراك سحابية بعد بهذا السنتر. يمكنك تقديم طلب تفعيل أو ترقية باقة من خلال إدارة المنصة.
+        </p>
+        <div className="flex items-center justify-center gap-3">
+          <Button type="button" variant="outline" size="sm" onClick={() => setRefreshKey((k) => k + 1)}>
+            تحديث الحالة
+          </Button>
+          <Link href={`/center/${tenant.slug}`}>
+            <Button type="button" variant="cyan" size="sm">العودة للوحة السنتر</Button>
+          </Link>
+        </div>
       </div>
     );
   }

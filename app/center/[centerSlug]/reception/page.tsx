@@ -64,17 +64,19 @@ export default function ReceptionScanPage() {
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [entryMode, setEntryMode] = useState<ReceptionEntryMode>('attendance');
   const [incomingGradeScan, setIncomingGradeScan] = useState<{ code: string; seq: number } | null>(null);
-  const [clock, setClock] = useState(cairoClock);
-  const cairoDate = clock.slice(0, 10);
-  const visibleSessions = useMemo(() => sessions.flatMap(session => {
-    const state = receptionSessionState(session, clock);
-    const group = groups.find(item => item.id === session.groupId);
-    if (!state || !group?.isActive || (selectedBranchId !== 'ALL' && (session.branchId ?? group.branchId) !== selectedBranchId)) return [];
-    return [{ session, state }];
-  }).sort((a, b) => Number(b.state === 'current') - Number(a.state === 'current') ||
-    Number(a.session.id.startsWith('reception-demo-')) - Number(b.session.id.startsWith('reception-demo-')) ||
-    sessionStart(a.session).localeCompare(sessionStart(b.session))).map(item => item.session),
-  [sessions, groups, selectedBranchId, clock]);
+  const [clock, setClock] = useState('');
+  const cairoDate = clock ? clock.slice(0, 10) : '';
+  const visibleSessions = useMemo(() => {
+    if (!clock) return [];
+    return sessions.flatMap(session => {
+      const state = receptionSessionState(session, clock);
+      const group = groups.find(item => item.id === session.groupId);
+      if (!state || !group?.isActive || (selectedBranchId !== 'ALL' && (session.branchId ?? group.branchId) !== selectedBranchId)) return [];
+      return [{ session, state }];
+    }).sort((a, b) => Number(b.state === 'current') - Number(a.state === 'current') ||
+      Number(a.session.id.startsWith('reception-demo-')) - Number(b.session.id.startsWith('reception-demo-')) ||
+      sessionStart(a.session).localeCompare(sessionStart(b.session))).map(item => item.session);
+  }, [sessions, groups, selectedBranchId, clock]);
   const selectedSession = visibleSessions.find(session => session.id === selectedSessionId) ?? visibleSessions[0];
   const selectedGroup = groups.find(group => group.id === selectedSession?.groupId);
   const selectedSubjectName = subjects.find((s) => s.id === (selectedSession?.subjectId ?? selectedGroup?.subjectId))?.nameAr;
@@ -94,6 +96,7 @@ export default function ReceptionScanPage() {
     ['CENTER_ADMIN', 'PLATFORM_OWNER', 'ACCOUNTANT'].includes(currentRole), lessonScores.auth.idToken);
 
   useEffect(() => {
+    setClock(cairoClock());
     const timer = window.setInterval(() => setClock(cairoClock()), 1000);
     return () => window.clearInterval(timer);
   }, []);

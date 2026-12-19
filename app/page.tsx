@@ -30,6 +30,12 @@ import {
   GraduationCap,
   Briefcase,
   UserCheck,
+  Rocket,
+  Eye,
+  LogIn,
+  ClipboardCheck,
+  Receipt,
+  FileCheck2,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { BrandIcon } from '@/components/brand/brand-icon';
@@ -225,113 +231,198 @@ export default function DynamicHomePage() {
   const formSection = config.sections.find((s) => s.id === 'subscription_form' && s.enabled);
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col relative overflow-x-hidden" dir="rtl">
-      {/* Top Announcement Bar */}
-      {config.announcementBar?.enabled && (
-        <aside
-          aria-label="إعلان المنصة"
-          className="bg-gradient-to-r from-[#0B132B] via-[#1C2541] to-[#0B132B] border-b border-[#1C2541] text-xs py-2 px-4 text-center text-slate-200 z-50 flex items-center justify-center gap-2"
-        >
-          <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold text-[10px] border border-cyan-500/40">
-            {config.announcementBar.badgeAr}
-          </span>
-          <span className="font-medium">{config.announcementBar.textAr}</span>
-          {config.announcementBar.link && (
-            <a
-              href={config.announcementBar.link}
-              className="text-cyan-400 hover:text-cyan-300 underline font-bold transition-colors inline-flex items-center gap-0.5"
-            >
-              <span>تفاصيل أكثر</span>
-              <ArrowRight className="w-3 h-3" />
-            </a>
-          )}
-        </aside>
-      )}
+    <div className="min-h-screen bg-[#F6F8FE] dark:bg-background text-[#0C1B3A] dark:text-foreground flex flex-col relative overflow-x-hidden" dir="rtl">
+      {/* Clean White 90px Navbar (Matching 01-Platform.png) */}
+      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0B132B]/95 backdrop-blur-md border-b border-[#E6ECF5] dark:border-[#1C2541]">
+        <div className="max-w-[1440px] mx-auto px-5 sm:px-10 h-[88px] flex items-center justify-between gap-6">
+          <Link href="/" className="inline-flex items-center shrink-0 transition-transform hover:scale-[1.01]">
+            <BrandLogo theme="auto" width={196} height={50} priority />
+          </Link>
 
-      {/* Main Public Navbar */}
-      <header className="sticky top-0 z-40 bg-background/85 backdrop-blur-md border-b border-border/60 transition-all">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-6">
-            <Link href="/" className="inline-block transition-transform hover:scale-[1.01]">
-              <BrandLogo width={160} height={38} priority />
-            </Link>
-            <nav className="hidden lg:flex items-center gap-5 text-xs font-semibold text-muted-foreground">
-              <a href="#features" className="hover:text-foreground transition-colors">الميزات المتطورة</a>
-              <a href="#plans" className="hover:text-foreground transition-colors">باقات الاشتراك</a>
-              <a href="#partners" className="hover:text-foreground transition-colors">السناتر الشريكة</a>
-              <a href="#testimonials" className="hover:text-foreground transition-colors">آراء العملاء</a>
-              <a href="#polls" className="hover:text-foreground transition-colors">استطلاع الرأي</a>
-              <a href="#faq" className="hover:text-foreground transition-colors">الأسئلة الشائعة</a>
-              <a href="#contact-forms" className="hover:text-foreground transition-colors">طلب اشتراك</a>
-            </nav>
-          </div>
+          <nav className="hidden md:flex items-center gap-10 text-[16px] font-bold text-[#0C1B3A] dark:text-slate-200">
+            <a href="#features" className="hover:text-[#1657F6] transition-colors">المميزات</a>
+            <a href="#plans" className="hover:text-[#1657F6] transition-colors">الباقات</a>
+            <a href="#contact-forms" className="hover:text-[#1657F6] transition-colors">تواصل معنا</a>
+          </nav>
 
-          <div className="flex items-center gap-2 sm:gap-2.5">
-            <ThemeToggle />
+          <div className="flex items-center gap-3">
             <Link
               href="/login"
-              className="px-3.5 py-1.5 rounded-xl border border-border bg-card hover:bg-muted font-bold text-xs text-foreground transition-colors"
+              className="inline-flex items-center gap-2.5 px-7 py-3 rounded-xl bg-gradient-to-l from-[#1D56F0] to-[#1657F6] hover:from-[#1649D6] hover:to-[#0F46D4] text-white font-bold text-[15px] shadow-[0_8px_20px_-4px_rgba(22,87,246,0.45)] transition-all active:scale-[0.98]"
             >
-              تسجيل الدخول
+              <LogIn className="w-4 h-4" />
+              <span>تسجيل الدخول</span>
             </Link>
-            <Link
-              href="/owner"
-              className="hidden sm:inline-flex px-3.5 py-1.5 rounded-xl bg-purple-600/10 hover:bg-purple-600/20 text-purple-700 dark:text-purple-300 border border-purple-500/30 font-bold text-xs items-center gap-1.5 transition-colors"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>بوابة المالك</span>
-            </Link>
-            <a
-              href="#contact-forms"
-              className="px-3 sm:px-4 py-1.5 rounded-xl bg-brand-cyan-600 hover:bg-brand-cyan-500 text-white font-bold text-xs shadow-soft-sm transition-colors whitespace-nowrap"
-            >
-              احجز سنترك الآن
-            </a>
           </div>
         </div>
       </header>
 
-      {/* Cinematic Educational Hero */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-8 w-full">
-        <CinematicHero
-          onCtaClick={() => {
-            const el = document.getElementById('showcase');
-            if (el) el.scrollIntoView({ behavior: 'smooth' });
-          }}
-          secondaryCtaHref={centers[0] ? `/center/${centers[0].slug}` : '/login'}
-          secondaryCtaLabel={centers[0] ? `الدخول إلى ${centers[0].nameAr}` : 'دخول السناتر'}
-        />
-      </div>
+      {/* First-Fold Hero Section (Matched to 01-Platform.png @ 1586×992) */}
+      <section className="relative w-full bg-gradient-to-b from-[#F4F7FE] via-[#F7F9FF] to-white dark:from-background dark:to-background">
+        <div className="max-w-[1440px] mx-auto px-5 sm:px-10 pt-8 pb-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center min-h-[540px]">
+            {/* Right: Headline, Subtitle & 2 CTA Buttons */}
+            <div className="lg:col-span-5 space-y-6 text-right">
+              <motion.h1
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                className="text-[44px] sm:text-[56px] xl:text-[64px] font-black leading-[1.16] tracking-tight text-[#0C1B3A] dark:text-white"
+              >
+                <span className="block">كل تفاصيل سنترك</span>
+                <span className="block text-[#1657F6] mt-1">في مكان واحد</span>
+              </motion.h1>
 
-      {/* Scroll-Animated Operational Trust KPIs */}
-      {heroSection && (
-        <motion.section
-          initial={{ opacity: 0, y: 16 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
-          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-          className="pb-12 px-4 sm:px-6 max-w-7xl mx-auto w-full"
-        >
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 w-full">
-            <div className="p-4 rounded-2xl bg-card border border-border/80 text-center shadow-soft-sm hover:border-brand-cyan-500/40 transition-colors">
-              <p className="text-2xl sm:text-3xl font-black text-cyan-500 tabular-nums">120K+</p>
-              <p className="text-xs text-muted-foreground font-semibold mt-1">سعة طلابية مدعومة سحابياً</p>
+              <motion.p
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
+                className="text-[19px] sm:text-[22px] font-medium text-[#2B3B59] dark:text-slate-300 leading-relaxed"
+              >
+                نظّم الحضور والحصص والتحصيل وتابع تقدّم طلابك.
+              </motion.p>
+
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
+                className="flex flex-wrap items-center gap-4 pt-2"
+              >
+                <a
+                  href="#contact-forms"
+                  onClick={() => setActiveFormTab('demo')}
+                  className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-xl bg-gradient-to-l from-[#1D56F0] to-[#1657F6] hover:from-[#1649D6] hover:to-[#0F46D4] text-white font-bold text-[16px] shadow-[0_10px_24px_-6px_rgba(22,87,246,0.5)] transition-all active:scale-[0.98]"
+                >
+                  <Rocket className="w-5 h-5" />
+                  <span>اطلب تجربة مجانية</span>
+                </a>
+                <a
+                  href="#showcase"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    document.getElementById('showcase')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-xl bg-white dark:bg-card border-2 border-[#1657F6] text-[#1657F6] hover:bg-[#EEF3FE] font-bold text-[16px] transition-all"
+                >
+                  <Eye className="w-5 h-5" />
+                  <span>استكشف المنصة</span>
+                </a>
+              </motion.div>
             </div>
-            <div className="p-4 rounded-2xl bg-card border border-border/80 text-center shadow-soft-sm hover:border-blue-500/40 transition-colors">
-              <p className="text-2xl sm:text-3xl font-black text-blue-500 tabular-nums">&lt; 300ms</p>
-              <p className="text-xs text-muted-foreground font-semibold mt-1">زمن استجابة مسح الباركود</p>
-            </div>
-            <div className="p-4 rounded-2xl bg-card border border-border/80 text-center shadow-soft-sm hover:border-purple-500/40 transition-colors">
-              <p className="text-2xl sm:text-3xl font-black text-purple-500 tabular-nums">100%</p>
-              <p className="text-xs text-muted-foreground font-semibold mt-1">دقة تسويات المعلمين</p>
-            </div>
-            <div className="p-4 rounded-2xl bg-card border border-border/80 text-center shadow-soft-sm hover:border-emerald-500/40 transition-colors">
-              <p className="text-2xl sm:text-3xl font-black text-emerald-500 tabular-nums">99.9%</p>
-              <p className="text-xs text-muted-foreground font-semibold mt-1">جاهزية سحابية Cloudflare</p>
+
+            {/* Left: Isolated 3D Glassmorphic Artwork + 2 Live Floating Cards */}
+            <div className="lg:col-span-7 relative flex items-center justify-center min-h-[380px] sm:min-h-[480px]">
+              <motion.img
+                src="/illustrations/hero-books.jpg"
+                alt="مجسمات تعليمية ثلاثية الأبعاد ليلا سنتر"
+                animate={{ y: [0, -6, 0] }}
+                transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
+                className="w-full max-w-[680px] rounded-[28px] object-contain mix-blend-multiply dark:mix-blend-normal select-none pointer-events-none"
+              />
+
+              {/* Floating Live Card 1: Today's Attendance */}
+              <motion.div
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, delay: 0.16 }}
+                className="absolute top-6 left-4 sm:left-8 bg-white/92 dark:bg-[#0B132B]/90 backdrop-blur-md rounded-2xl border border-[#E6ECF5] dark:border-[#1C2541] shadow-[0_14px_32px_-8px_rgba(12,27,58,0.12)] px-4 py-3 min-w-[175px]"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="w-10 h-10 rounded-xl bg-[#E8F4FE] text-[#1657F6] flex items-center justify-center">
+                    <Users className="w-5 h-5" />
+                  </span>
+                  <div className="text-right">
+                    <span className="block text-[12px] font-bold text-[#53627C]">حضور اليوم</span>
+                    <span className="block text-[26px] font-black text-[#0C1B3A] dark:text-white leading-tight tabular-nums">92%</span>
+                  </div>
+                </div>
+                <div className="mt-2 h-2 w-full rounded-full bg-[#E6ECF5] overflow-hidden">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: '92%' }}
+                    transition={{ duration: 0.6, delay: 0.2 }}
+                    className="h-full rounded-full bg-gradient-to-l from-[#12C481] to-[#34D399]"
+                  />
+                </div>
+              </motion.div>
+
+              {/* Floating Live Card 2: Next Session */}
+              <motion.div
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, delay: 0.24 }}
+                className="hidden sm:flex absolute top-20 right-4 lg:right-8 bg-white/92 dark:bg-[#0B132B]/90 backdrop-blur-md rounded-2xl border border-[#E6ECF5] dark:border-[#1C2541] shadow-[0_14px_32px_-8px_rgba(12,27,58,0.12)] px-4 py-3 items-center gap-3"
+              >
+                <span className="w-10 h-10 rounded-xl bg-[#FFF3E6] text-[#F59E0B] flex items-center justify-center">
+                  <Calendar className="w-5 h-5" />
+                </span>
+                <div className="text-right">
+                  <span className="block text-[11px] font-bold text-[#53627C]">الحصة القادمة</span>
+                  <span className="block text-[22px] font-black text-[#0C1B3A] dark:text-white leading-tight tabular-nums" dir="ltr">4:30</span>
+                </div>
+              </motion.div>
             </div>
           </div>
-        </motion.section>
-      )}
+
+          {/* 4 Equal Horizontal Feature Cards (Matched to 01-Platform.png) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mt-2 pb-6">
+            {[
+              {
+                title: 'إدارة الحضور',
+                desc: 'سجّل الحضور بسهولة وتابع نسب الالتزام لحظة بلحظة.',
+                icon: ClipboardCheck,
+                bg: 'bg-[#E9FBF3]',
+                color: 'text-[#12C481]',
+              },
+              {
+                title: 'جدولة الحصص',
+                desc: 'نظم مواعيد الحصص والمجموعات بمرونة وبدون تعارضات.',
+                icon: Calendar,
+                bg: 'bg-[#EEF3FE]',
+                color: 'text-[#1657F6]',
+              },
+              {
+                title: 'تحصيل المدفوعات',
+                desc: 'تابع الاشتراكات والمدفوعات وأصدر إيصالات بشكل احترافي.',
+                icon: Receipt,
+                bg: 'bg-[#FFF3E6]',
+                color: 'text-[#F59E0B]',
+              },
+              {
+                title: 'إدارة الاختبارات',
+                desc: 'أنشئ الاختبارات، وزّعها على الطلاب، واطلع على النتائج فورًا.',
+                icon: FileCheck2,
+                bg: 'bg-[#F2EEFE]',
+                color: 'text-[#6D4AFF]',
+              },
+            ].map((card, idx) => {
+              const Icon = card.icon;
+              return (
+                <motion.a
+                  key={card.title}
+                  href="#features"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.22, delay: 0.14 + idx * 0.04 }}
+                  className="bg-white dark:bg-[#0B132B] rounded-[20px] border border-[#E6ECF5] dark:border-[#1C2541] p-5 shadow-[0_6px_20px_-8px_rgba(12,27,58,0.06)] hover:border-[#1657F6]/40 hover:shadow-[0_12px_26px_-10px_rgba(22,87,246,0.16)] transition-all flex items-center justify-between gap-4"
+                >
+                  <div className="space-y-1.5 text-right min-w-0">
+                    <h2 className="text-[19px] font-black text-[#0C1B3A] dark:text-white leading-snug">
+                      {card.title}
+                    </h2>
+                    <p className="text-[13px] font-medium text-[#53627C] dark:text-slate-400 leading-relaxed">
+                      {card.desc}
+                    </p>
+                  </div>
+                  <span className={`w-14 h-14 rounded-2xl ${card.bg} ${card.color} flex items-center justify-center shrink-0`}>
+                    <Icon className="w-7 h-7" strokeWidth={2} />
+                  </span>
+                </motion.a>
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
       {/* Interactive Feature Showcase for Center, Teacher, Student, and Parent Portals */}
       <PortalShowcase />

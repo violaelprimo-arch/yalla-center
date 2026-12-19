@@ -253,8 +253,8 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        'h-dvh fixed right-0 top-0 z-30 flex-col bg-[#0B132B] text-[#F8FAFC] border-l border-[#1C2541] shadow-soft-lg select-none transition-all duration-300',
-        collapsed ? 'w-64 lg:w-20' : 'w-64',
+        'h-dvh fixed right-0 top-0 z-30 flex-col bg-white dark:bg-[#0B132B] text-[#0C1B3A] dark:text-[#F8FAFC] border-l border-[#E6ECF5] dark:border-[#1C2541] shadow-[0_0_24px_rgba(12,27,58,0.04)] select-none transition-all duration-300',
+        collapsed ? 'w-[280px] lg:w-20' : 'w-[280px]',
         mobileOpen ? 'flex' : 'hidden lg:flex'
       )}
       dir="rtl"
@@ -273,13 +273,13 @@ export function Sidebar({
       )}
 
       {/* Brand & Center Header */}
-      <div className="p-4 border-b border-[#1C2541] flex flex-col gap-2">
+      <div className="p-4 border-b border-[#E6ECF5] dark:border-[#1C2541] flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <Link href={`/center/${tenant.slug}`} onClick={onNavigate} className="inline-block transition-transform hover:scale-[1.01] overflow-hidden">
             {collapsed ? (
               <BrandIcon size={34} priority />
             ) : (
-              <BrandLogo theme="dark" width={140} height={34} priority />
+              <BrandLogo theme="auto" width={155} height={40} priority />
             )}
           </Link>
           {onToggleCollapse && (
@@ -287,7 +287,7 @@ export function Sidebar({
               type="button"
               onClick={onToggleCollapse}
               aria-label={collapsed ? 'توسيع القائمة' : 'طي القائمة'}
-              className="hidden lg:inline-flex p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+              className="hidden lg:inline-flex p-1.5 rounded-lg text-slate-400 hover:text-[#1657F6] dark:hover:text-white hover:bg-[#F4F7FE] dark:hover:bg-white/10 transition-colors shrink-0"
             >
               {collapsed ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
             </button>
@@ -295,10 +295,10 @@ export function Sidebar({
         </div>
         {!collapsed && (
           <div className="flex items-center justify-between gap-2 mt-1">
-            <span className="text-sm font-bold text-white truncate" title={tenant.nameAr}>
+            <span className="text-sm font-bold text-[#0C1B3A] dark:text-white truncate" title={tenant.nameAr}>
               {tenant.nameAr}
             </span>
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-cyan-500/15 text-brand-cyan-400 border border-brand-cyan-500/30 shrink-0">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E8EEFE] dark:bg-brand-cyan-500/15 text-[#1657F6] dark:text-brand-cyan-400 border border-[#D4E0FC] dark:border-brand-cyan-500/30 shrink-0">
               {tenant.subscriptionPlan === 'enterprise'
                 ? 'مؤسسي'
                 : tenant.subscriptionPlan === 'pro'
@@ -330,15 +330,15 @@ export function Sidebar({
                   'group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150',
                   collapsed && 'justify-center px-2',
                   isActive
-                    ? 'bg-[#111A38] text-brand-cyan-400 font-bold shadow-soft-sm'
-                    : 'text-slate-300 hover:text-white hover:bg-[#111A38]/60'
+                    ? 'bg-[#E8EEFE] dark:bg-[#111A38] text-[#1657F6] dark:text-brand-cyan-400 font-bold'
+                    : 'text-[#2B3B59] dark:text-slate-300 hover:text-[#1657F6] dark:hover:text-white hover:bg-[#F4F7FE] dark:hover:bg-[#111A38]/60'
                 )}
               >
-                {/* Electric Cyan Active Glow Indicator */}
+                {/* Active Indicator */}
                 {isActive && (
                   <motion.span
                     layoutId={isReduced ? undefined : 'centerActiveNavIndicator'}
-                    className="absolute right-0 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-[#00A3FF] rounded-l-full shadow-[0_0_12px_#00A3FF]"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-[#1657F6] dark:bg-[#00A3FF] rounded-l-full"
                   />
                 )}
 
@@ -346,8 +346,8 @@ export function Sidebar({
                   className={cn(
                     'w-5 h-5 shrink-0 transition-colors',
                     isActive
-                      ? 'text-[#00A3FF]'
-                      : 'text-slate-400 group-hover:text-slate-200'
+                      ? 'text-[#1657F6] dark:text-[#00A3FF]'
+                      : 'text-[#53627C] dark:text-slate-400 group-hover:text-[#1657F6] dark:group-hover:text-slate-200'
                   )}
                 />
 
@@ -374,8 +374,8 @@ export function Sidebar({
                     className={cn(
                       'group relative flex items-center justify-between w-full px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer',
                       isMasterDataActive
-                        ? 'bg-[#111A38] text-brand-cyan-400 font-bold shadow-soft-sm'
-                        : 'text-slate-300 hover:text-white hover:bg-[#111A38]/60'
+                        ? 'bg-[#E8EEFE] dark:bg-[#111A38] text-[#1657F6] dark:text-brand-cyan-400 font-bold'
+                        : 'text-[#2B3B59] dark:text-slate-300 hover:text-[#1657F6] dark:hover:text-white hover:bg-[#F4F7FE] dark:hover:bg-[#111A38]/60'
                     )}
                     aria-expanded={isMasterDataOpen}
                   >
@@ -438,13 +438,13 @@ export function Sidebar({
       </nav>
 
       {/* User Card Footer */}
-      <div className="p-3 border-t border-[#1C2541] bg-[#070B19]/50">
+      <div className="p-3 border-t border-[#E6ECF5] dark:border-[#1C2541] bg-[#F8FAFF] dark:bg-[#070B19]/50">
         {auth.user ? (
           <Link
             href={`/center/${tenant.slug}/profile`}
-            className="flex items-center gap-3 p-2 rounded-xl hover:bg-[#111A38] transition-colors group"
+            className="flex items-center gap-3 p-2 rounded-xl hover:bg-[#E8EEFE]/60 dark:hover:bg-[#111A38] transition-colors group"
           >
-            <div className="relative w-9 h-9 rounded-full overflow-hidden border border-brand-cyan-500/40 bg-slate-800 shrink-0">
+            <div className="relative w-9 h-9 rounded-full overflow-hidden border border-[#1657F6]/30 bg-slate-100 dark:bg-slate-800 shrink-0">
               {currentUser.avatarUrl ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
@@ -457,15 +457,15 @@ export function Sidebar({
                   }}
                 />
               ) : (
-                <div className="w-full h-full flex items-center justify-center text-xs font-bold text-slate-300">
+                <div className="w-full h-full flex items-center justify-center text-xs font-bold text-[#0C1B3A] dark:text-slate-300">
                   {currentUser.fullName ? currentUser.fullName.charAt(0) : '?'}
                 </div>
               )}
-              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border border-[#0B132B]" />
+              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border border-white dark:border-[#0B132B]" />
             </div>
 
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-bold text-white truncate group-hover:text-brand-cyan-400 transition-colors">
+              <p className="text-xs font-bold text-[#0C1B3A] dark:text-white truncate group-hover:text-[#1657F6] dark:group-hover:text-brand-cyan-400 transition-colors">
                 {currentUser.fullName}
               </p>
               <div className="flex items-center gap-1.5 mt-0.5">
