@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Cairo } from 'next/font/google';
+import { Alexandria, Cairo } from 'next/font/google';
 import './globals.css';
 import { MotionRootProvider } from '@/components/providers/motion-root-provider';
 
@@ -7,6 +7,13 @@ const cairo = Cairo({
   subsets: ['arabic', 'latin'],
   weight: ['300', '400', '500', '600', '700', '800', '900'],
   variable: '--font-cairo',
+  display: 'swap',
+});
+
+const alexandria = Alexandria({
+  subsets: ['arabic', 'latin'],
+  weight: ['400', '500', '600', '700', '800', '900'],
+  variable: '--font-alexandria',
   display: 'swap',
 });
 
@@ -50,11 +57,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="ar" dir="rtl" className={cairo.variable} suppressHydrationWarning>
+    <html lang="ar" dir="rtl" className={`${cairo.variable} ${alexandria.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-screen bg-background font-sans text-foreground antialiased selection:bg-brand-cyan-500 selection:text-white">
+      <body className="min-h-screen bg-[#F4F7FE] dark:bg-background font-sans text-[#0C1B3A] dark:text-foreground antialiased selection:bg-[#1657F6] selection:text-white">
         <MotionRootProvider>{children}</MotionRootProvider>
       </body>
     </html>

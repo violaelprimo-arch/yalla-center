@@ -96,8 +96,9 @@ const config: Config = {
         },
       },
       fontFamily: {
-        sans: ['var(--font-cairo)', 'Cairo', 'system-ui', '-apple-system', 'sans-serif'],
+        sans: ['var(--font-alexandria)', 'var(--font-cairo)', 'Cairo', 'system-ui', '-apple-system', 'sans-serif'],
         cairo: ['var(--font-cairo)', 'Cairo', 'system-ui', 'sans-serif'],
+        alexandria: ['var(--font-alexandria)', 'Alexandria', 'var(--font-cairo)', 'sans-serif'],
       },
       borderRadius: {
         lg: 'var(--radius)',

@@ -8,36 +8,36 @@
   :root {
     --radius: 0.75rem;
 
-    /* Light Theme Surface Tokens */
-    --background: 210 40% 98%;      /* #F8FAFC */
-    --foreground: 222 47% 11%;      /* #0F172A */
+    /* Light Theme Surface Tokens (Matched to Approved Reference Screens) */
+    --background: 222 73% 97%;      /* #F4F7FE */
+    --foreground: 221 66% 14%;      /* #0C1B3A */
 
     --card: 0 0% 100%;              /* #FFFFFF */
-    --card-foreground: 222 47% 11%; /* #0F172A */
-    --card-elevated: 210 40% 96%;   /* #F1F5F9 */
+    --card-foreground: 221 66% 14%; /* #0C1B3A */
+    --card-elevated: 222 50% 96%;   /* #EEF2FB */
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover-foreground: 221 66% 14%;
 
-    --primary: 202 100% 50%;        /* #00A3FF Electric Cyan */
+    --primary: 223 93% 53%;         /* #1657F6 Royal Blue */
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 225 59% 11%;       /* #0B132B Midnight Navy */
+    --secondary: 221 66% 14%;       /* #0C1B3A */
     --secondary-foreground: 0 0% 100%;
 
-    --muted: 210 40% 96%;           /* #F1F5F9 */
-    --muted-foreground: 215 16% 47%; /* #64748B */
+    --muted: 222 50% 96%;           /* #EEF2FB */
+    --muted-foreground: 218 20% 41%; /* #53627C */
 
-    --accent: 202 100% 95%;         /* #E0F2FE */
-    --accent-foreground: 202 100% 40%;
+    --accent: 223 90% 95%;          /* #E8EEFE */
+    --accent-foreground: 223 93% 53%;
 
     --destructive: 0 84% 60%;       /* #EF4444 */
     --destructive-foreground: 0 0% 100%;
 
-    --border: 214 32% 91%;          /* #E2E8F0 */
+    --border: 217 44% 91%;          /* #E6ECF5 */
     --border-strong: 215 20% 65%;   /* #94A3B8 */
-    --input: 214 32% 91%;
-    --ring: 202 100% 50%;           /* #00A3FF */
+    --input: 217 44% 91%;
+    --ring: 223 93% 53%;            /* #1657F6 */
 
     /* Persistent Navy Sidebar */
     --sidebar-background: 225 59% 11%; /* #0B132B */

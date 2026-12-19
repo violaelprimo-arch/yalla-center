@@ -101,11 +101,15 @@ function TeachersDirectory() {
   const [revision, setRevision] = useState(0);
   const [archiving, setArchiving] = useState<string>();
 
-  // Unauthenticated visitor guard: redirect to main login page with safe return URL
+  // Unauthenticated visitor guard: redirect to main login page only after auth & session verification settle
   useEffect(() => {
     if (!auth.loading && !auth.idToken && !mayManageDemo && typeof window !== 'undefined') {
-      const returnUrl = `/center/${encodeURIComponent(tenant.slug)}/teachers`;
-      window.location.href = `/login?redirect=${encodeURIComponent(returnUrl)}`;
+      // Avoid redirect loop when server cookie/session might still be hydrating client token
+      const hasSessionCookie = document.cookie.includes('yc_token=') || Boolean(sessionStorage.getItem('yc_id_token'));
+      if (!hasSessionCookie) {
+        const returnUrl = `/center/${encodeURIComponent(tenant.slug)}/teachers`;
+        window.location.href = `/login?redirect=${encodeURIComponent(returnUrl)}`;
+      }
     }
   }, [auth.loading, auth.idToken, mayManageDemo, tenant.slug]);
 
@@ -443,17 +447,43 @@ function TeachersDirectory() {
         </div>
       )}
 
-      {/* Unauthenticated State Message */}
+      {/* Unauthenticated / Unauthorized State Message */}
       {!auth.idToken && !auth.loading && !mayManageDemo && (
         <div className="card-elevated p-8 rounded-2xl border border-border text-center space-y-3">
-          <ShieldCheck className="w-8 h-8 text-brand-cyan-600 mx-auto animate-pulse" />
-          <h2 className="text-base font-bold text-foreground">التحقق من صلاحيات إدارة السنتر...</h2>
-          <p className="text-xs text-muted-foreground">جارٍ تحويلك إلى بوابة تسجيل الدخول الرسمية الموحدة.</p>
+          <ShieldCheck className="w-8 h-8 text-brand-cyan-600 mx-auto" />
+          <h2 className="text-base font-bold text-foreground">صلاحية إدارة السنتر مطلوبة</h2>
+          <p className="text-xs text-muted-foreground">
+            هذه الصفحة مخصصة لمدير السنتر ومالك المنصة فقط. يرجى تسجيل الدخول بحساب مخوّل للوصول إلى شؤون المعلمين.
+          </p>
+          <div className="flex items-center justify-center gap-3 pt-2">
+            <Link
+              href={`/login?redirect=/center/${tenant.slug}/teachers`}
+              className="text-xs text-brand-cyan-600 hover:underline font-bold"
+            >
+              تسجيل الدخول بحساب مخوّل
+            </Link>
+            <Link
+              href={`/center/${tenant.slug}`}
+              className="text-xs text-muted-foreground hover:text-foreground font-bold"
+            >
+              العودة للوحة السنتر
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {auth.idToken && !auth.loading && !mayManageDemo && (
+        <div className="card-elevated p-8 rounded-2xl border border-amber-500/30 bg-amber-500/5 text-center space-y-3">
+          <ShieldCheck className="w-8 h-8 text-amber-500 mx-auto" />
+          <h2 className="text-base font-bold text-foreground">غير مصرح بالوصول</h2>
+          <p className="text-xs text-muted-foreground">
+            حسابك الحالي ({currentRole}) لا يملك صلاحية عرض أو إدارة دليل المعلمين في {tenant.nameAr}.
+          </p>
           <Link
-            href={`/login?redirect=/center/${tenant.slug}/teachers`}
+            href={`/center/${tenant.slug}`}
             className="text-xs text-brand-cyan-600 hover:underline inline-block mt-2 font-bold"
           >
-            اضغط هنا إذا لم يتم تحويلك تلقائيًا ←
+            العودة إلى لوحة السنتر
           </Link>
         </div>
       )}

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Building2,
@@ -165,7 +165,7 @@ export default function OwnerCentersPage() {
     updatedAt: f.updatedAt || new Date().toISOString(),
   });
 
-  const reloadData = async () => {
+  const reloadData = useCallback(async () => {
     setLoadingCenters(true);
     setLoadError(null);
     setPlans(SaasPlatformService.getPlans(true));
@@ -196,11 +196,11 @@ export default function OwnerCentersPage() {
     } finally {
       setLoadingCenters(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     void reloadData();
-  }, []);
+  }, [reloadData]);
 
   // Filtered & Searched Centers
   const filteredCenters = useMemo(() => {
